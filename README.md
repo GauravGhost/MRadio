@@ -124,11 +124,11 @@ docker compose -f docker-compose.prod.yml up -d
 
 | Role | Access |
 |------|--------|
-| `user` (default) | Playback, queue, default playlists, blocklist — but only for the channels assigned to the token. Cannot touch channel setup or config. |
+| `user` (default) | Playback, queue, default playlists, blocklist - but only for the channels assigned to the token. Cannot touch channel setup or config. |
 | `admin` | Everything `user` can do, on every channel, plus create/update/delete/restart channels and read/update config. Ignores `channels`. |
 
 **Channel assignment.** Each token carries a `channels` list. A `user` token may only act on the
-channels in that list — requests for any other channel return `403`. This is enforced per channel, so
+channels in that list - requests for any other channel return `403`. This is enforced per channel, so
 you can hand a client a key that controls only its own channel:
 
 ```json
@@ -136,7 +136,7 @@ you can hand a client a key that controls only its own channel:
 ```
 
 **Unknown channels are rejected.** Any channel-scoped request naming a channel that does not exist
-returns `404` (`NOT_FOUND`) — for every caller, including admin tokens and the env admin credentials.
+returns `404` (`NOT_FOUND`) - for every caller, including admin tokens and the env admin credentials.
 
 On a fresh install the server seeds a single ordinary channel with id `main`
 that plays the default playlist. (Icecast mount `/main.mp3`).
@@ -156,7 +156,7 @@ curl -X POST http://localhost:9126/api/admin/token \
   -d '{"username": "krBot", "role": "user", "channels": ["korean"]}'
 ```
 
-`role` is optional and defaults to `user`. `channels` is required — a token must name the channel(s)
+`role` is optional and defaults to `user`. `channels` is required - a token must name the channel(s)
 it may act on. Allowed roles: `user`, `admin`. Every channel in `channels` must already exist.
 
 ### Reassign a Token's Channels (Admin Only)
@@ -230,7 +230,7 @@ curl -X POST http://localhost:9126/api/channels/main/queue/songs \
 
 The **global pool** is the fallback for every channel that has no playlists of its own, so only the
 admin may write to it. A **channel pool** is scoped to one channel and requires a token assigned to
-that channel. Global routes never read `channelId` from the body — the route alone decides the scope.
+that channel. Global routes never read `channelId` from the body - the route alone decides the scope.
 
 | Method | Endpoint | Description | Auth |
 |--------|----------|-------------|------|
@@ -259,7 +259,7 @@ returns `403`; a channel reaching zero of its own playlists is allowed and falls
 | GET | `/api/blocklist/check?songName=X` | Check if blocked | Token |
 
 Blocking a specific song (`{"songName": "..."}`) is global. Blocking the currently playing track
-(`{"target": "current"}`) is channel-scoped and requires `channelId` in the body — there is no
+(`{"target": "current"}`) is channel-scoped and requires `channelId` in the body - there is no
 implicit channel.
 
 ### System Endpoints
@@ -278,7 +278,7 @@ implicit channel.
 
 ### Source Configuration
 
-`GET /api/config?key=sources` returns a `sources` map — one entry per **download source**, each with
+`GET /api/config?key=sources` returns a `sources` map - one entry per **download source**, each with
 `search` and `download` capabilities (search and download are combined per platform), keyed/ordered as
 `soundcloud`, `gaana`, `jiosaavn`, `youtube`. Toggle them with `POST /api/config` (add `?partial=true`
 to merge instead of replacing):
@@ -318,12 +318,12 @@ has no credentials, or fails to match, the raw request is used unchanged. Provid
 order they appear in `DEFAULT_METADATA_PROVIDER_CONFIG` (`spotify`, then `lastfm`) and the first match
 wins.
 
-Spotify's track search uses app client-credentials and does **not** require a Premium account — only
+Spotify's track search uses app client-credentials and does **not** require a Premium account - only
 the free client id/secret from the [Spotify developer dashboard](https://developer.spotify.com/dashboard)
 (`SPOTIFY_CLIEND_ID` / `SPOTIFY_CLIEND_SECRET_ID`).
 
 Last.fm's track search only needs the free API key from the
-[Last.fm API account page](https://www.last.fm/api/account/create) (`LASTFM_API_KEY`) — no shared
+[Last.fm API account page](https://www.last.fm/api/account/create) (`LASTFM_API_KEY`) - no shared
 secret or user session is required for read-only search.
 
 Adding another provider means registering it in `DEFAULT_METADATA_PROVIDER_CONFIG` and adding an
@@ -408,7 +408,7 @@ ICECAST_PORT=8000
 ICECAST_PASSWORD=source123
 ```
 
-Each channel publishes to its own mount — `/{channelId}.mp3` (e.g. `/main.mp3`), with the stream name,
+Each channel publishes to its own mount - `/{channelId}.mp3` (e.g. `/main.mp3`), with the stream name,
 description and genre taken from the channel.
 
 ### Local Installation
