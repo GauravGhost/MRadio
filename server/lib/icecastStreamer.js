@@ -2,6 +2,17 @@ import { spawn } from 'child_process';
 import { PassThrough } from 'stream';
 import logger from '../utils/logger.js';
 import { getFfmpegPath } from '../utils/utils.js';
+import SilenceGenerator from './silenceGenerator.js';
+
+// Icecast drops a source after `source-timeout` (10s by default) without data.
+// Whenever the channel produces no audio for this long (pause, slow track
+// download, transition), silence is fed so the mount never disappears.
+const KEEPALIVE_IDLE_MS = 1500;
+const KEEPALIVE_TICK_MS = 500;
+// FFmpeg that stays alive this long after spawning is treated as connected.
+const CONNECT_GRACE_MS = 3000;
+const RECONNECT_BASE_MS = 2000;
+const RECONNECT_MAX_MS = 30000;
 
 class IcecastStreamer {
     constructor(config) {
@@ -17,296 +28,240 @@ class IcecastStreamer {
             sampleRate: config.sampleRate || '44100',
             channels: config.channels || '2'
         };
-        
+
         this.ffmpegProcess = null;
         this.inputStream = null;
         this.isConnected = false;
-        this.reconnectAttempts = 0;
-        this.maxReconnectAttempts = 10;
-        this.reconnectDelay = 5000;
-        this.reconnectTimer = null;
         this.isReconnecting = false;
+        this.reconnectAttempts = 0;
+        this.reconnectTimer = null;
+        this.connectTimer = null;
+        this.keepaliveTimer = null;
+        this.lastWriteAt = 0;
+        this.lastError = null;
+        this.stopped = false;
+        // Incremented per spawned FFmpeg; events from an older process are ignored
+        // so killing a stale process never triggers a second, competing reconnect.
+        this.generation = 0;
         this.buffer = [];
         this.bufferSize = 0;
-        this.maxBufferSize = 1024 * 1024; // 1MB buffer
+        this.maxBufferSize = 256 * 1024;
     }
 
     connect() {
-        // Return existing connection promise if already connecting
-        if (this.connectionPromise) {
-            return this.connectionPromise;
+        this.stopped = false;
+        if (this.ffmpegProcess || this.isReconnecting) {
+            return Promise.resolve();
         }
 
-        this.connectionPromise = new Promise((resolve, reject) => {
-            if (this.isConnected) {
-                logger.info('Already connected to Icecast server');
-                this.connectionPromise = null;
-                return resolve();
+        const generation = ++this.generation;
+        const { host, port, mount, password } = this.config;
+        const icecastUrl = `icecast://source:${encodeURIComponent(password)}@${host}:${port}${mount}`;
+
+        logger.info(`Connecting to Icecast server at ${host}:${port}${mount}`);
+
+        const ffmpegArgs = [
+            '-hide_banner',
+            '-loglevel', 'warning',
+            '-f', 'mp3',
+            '-i', 'pipe:0',
+            '-err_detect', 'ignore_err',
+            '-fflags', '+genpts+discardcorrupt',
+            '-max_error_rate', '1.0',
+            '-acodec', 'libmp3lame',
+            '-ab', `${this.config.bitrate}k`,
+            '-ar', this.config.sampleRate,
+            '-ac', this.config.channels,
+            '-f', 'mp3',
+            '-content_type', 'audio/mpeg',
+            '-ice_name', this.config.name,
+            '-ice_description', this.config.description,
+            '-ice_genre', this.config.genre,
+            '-ice_public', '1',
+            icecastUrl
+        ];
+
+        const proc = spawn(getFfmpegPath(), ffmpegArgs, { windowsHide: true });
+        this.ffmpegProcess = proc;
+
+        const input = new PassThrough({ highWaterMark: 64 * 1024 });
+        this.inputStream = input;
+        input.pipe(proc.stdin);
+        // EPIPE when Icecast drops us; the 'close' handler does the recovery.
+        proc.stdin.on('error', () => {});
+        input.on('error', () => {});
+
+        this.flushBuffer();
+        this.startKeepalive();
+
+        proc.stderr.on('data', (data) => {
+            if (generation !== this.generation) return;
+            const message = data.toString().trim();
+            if (/Header missing|Invalid data found|Estimating duration/i.test(message)) {
+                return;
             }
-
-            if (this.isReconnecting) {
-                logger.info('Already attempting to reconnect to Icecast server');
-                this.connectionPromise = null;
-                return resolve();
+            if (/error|forbidden|refused|unauthorized|in use|broken pipe/i.test(message)) {
+                this.lastError = message;
+                logger.error(`[Icecast ${mount}] FFmpeg: ${message}`);
+            } else {
+                logger.debug(`[Icecast ${mount}] FFmpeg: ${message}`);
             }
-
-            const icecastUrl = `icecast://source:${this.config.password}@${this.config.host}:${this.config.port}${this.config.mount}`;
-            
-            logger.info(`Connecting to Icecast server at ${this.config.host}:${this.config.port}${this.config.mount}`);
-
-            // FFmpeg arguments for Icecast streaming
-            const ffmpegArgs = [
-                '-hide_banner',
-                '-loglevel', 'warning',
-                // Input from stdin with re-sync on errors
-                '-f', 'mp3',
-                '-i', 'pipe:0',
-                // Error recovery options
-                '-err_detect', 'ignore_err',
-                '-fflags', '+genpts+discardcorrupt',
-                '-max_error_rate', '1.0',
-                // Re-encode for consistent output
-                '-acodec', 'libmp3lame',
-                '-ab', `${this.config.bitrate}k`,
-                '-ar', this.config.sampleRate,
-                '-ac', this.config.channels,
-                // Metadata
-                '-metadata', `title="${this.config.name}"`,
-                '-metadata', `artist="${this.config.description}"`,
-                '-metadata', `genre="${this.config.genre}"`,
-                // Output format with reconnect options
-                '-f', 'mp3',
-                '-reconnect', '1',
-                '-reconnect_at_eof', '1',
-                '-reconnect_streamed', '1',
-                '-reconnect_delay_max', '5',
-                // Icecast specific settings
-                '-content_type', 'audio/mpeg',
-                '-ice_name', this.config.name,
-                '-ice_description', this.config.description,
-                '-ice_genre', this.config.genre,
-                '-ice_public', '1',
-                // Output to Icecast
-                icecastUrl
-            ];
-
-            this.ffmpegProcess = spawn(getFfmpegPath(), ffmpegArgs, {
-                windowsHide: true
-            });
-
-            this.inputStream = new PassThrough({ highWaterMark: 64 * 1024 });
-            this.inputStream.pipe(this.ffmpegProcess.stdin);
-
-            this.flushBuffer();
-
-            this.ffmpegProcess.stderr.on('data', (data) => {
-                const message = data.toString();
-
-                if (message.includes('Header missing') || 
-                    message.includes('Invalid data found when processing input')) {
-                    logger.debug(`FFmpeg warning (ignored during transition): ${message}`);
-                    return;
-                }
-                
-                if (message.includes('error') || message.includes('Error')) {
-                    if (message.includes('403 Forbidden') && this.isConnected) {
-                        logger.debug('Received 403 during active connection, ignoring');
-                        return;
-                    }
-                    logger.error(`FFmpeg Icecast error: ${message}`);
-                    if (!this.isReconnecting) {
-                        this.handleConnectionError();
-                    }
-                } else if (message.includes('Connected')) {
-                    logger.info('Successfully connected to Icecast server');
-                    this.isConnected = true;
-                    this.isReconnecting = false;
-                    this.reconnectAttempts = 0;
-                    resolve();
-                } else {
-                    logger.debug(`FFmpeg Icecast: ${message}`);
-                }
-            });
-
-            this.ffmpegProcess.on('error', (error) => {
-                logger.error('FFmpeg process error:', error);
-                if (!this.isReconnecting) {
-                    this.handleConnectionError();
-                }
-                if (!this.isConnected) {
-                    reject(error);
-                }
-            });
-
-            this.ffmpegProcess.on('close', (code) => {
-                if (code !== 0 && code !== null) {
-                    logger.error(`FFmpeg process exited with code ${code}`);
-                }
-                this.isConnected = false;
-                if (!this.isReconnecting) {
-                    this.handleConnectionError();
-                }
-            });
-
-            // Consider connected after a short delay if no errors
-            setTimeout(() => {
-                if (this.ffmpegProcess && !this.ffmpegProcess.killed) {
-                    this.isConnected = true;
-                    this.isReconnecting = false;
-                    this.reconnectAttempts = 0;
-                    logger.info('FFmpeg Icecast streaming initialized');
-                    this.connectionPromise = null;
-                    resolve();
-                }
-            }, 2000);
-        }).finally(() => {
-            this.connectionPromise = null;
         });
 
-        return this.connectionPromise;
+        proc.on('error', (error) => {
+            if (generation !== this.generation) return;
+            this.lastError = error.message;
+            logger.error(`[Icecast ${mount}] FFmpeg process error: ${error.message}`);
+            this.handleProcessExit(generation);
+        });
+
+        proc.on('close', (code, signal) => {
+            if (generation !== this.generation) return;
+            logger.warn(`[Icecast ${mount}] FFmpeg source exited (code=${code}, signal=${signal ?? 'none'})${this.lastError ? `: ${this.lastError}` : ''}`);
+            this.handleProcessExit(generation);
+        });
+
+        this.connectTimer = setTimeout(() => {
+            this.connectTimer = null;
+            if (generation !== this.generation || this.ffmpegProcess !== proc) return;
+            this.isConnected = true;
+            this.reconnectAttempts = 0;
+            this.lastError = null;
+            logger.info(`[Icecast ${mount}] Source connected`);
+        }, CONNECT_GRACE_MS);
+
+        return Promise.resolve();
     }
 
-    handleConnectionError() {
-        if (this.isReconnecting) {
-            return;
-        }
-        
+    handleProcessExit(generation) {
+        if (generation !== this.generation) return;
+        // Invalidate this process so its remaining events are ignored.
+        this.generation++;
+        this.teardownProcess();
         this.isConnected = false;
-        
-        if (this.reconnectAttempts < this.maxReconnectAttempts) {
+        if (!this.stopped) {
             this.scheduleReconnect();
-        } else {
-            logger.error('Max reconnection attempts reached for Icecast');
         }
     }
 
     scheduleReconnect() {
-        if (this.isReconnecting) {
-            return;
-        }
-        
+        if (this.isReconnecting || this.stopped) return;
+
         this.isReconnecting = true;
         this.reconnectAttempts++;
-        const delay = Math.min(this.reconnectDelay * this.reconnectAttempts, 30000);
-        
-        logger.info(`Scheduling Icecast reconnection attempt ${this.reconnectAttempts}/${this.maxReconnectAttempts} in ${delay}ms`);
-        
-        if (this.reconnectTimer) {
-            clearTimeout(this.reconnectTimer);
-        }
-        
+        const delay = Math.min(RECONNECT_BASE_MS * 2 ** Math.min(this.reconnectAttempts - 1, 5), RECONNECT_MAX_MS);
+
+        logger.info(`[Icecast ${this.config.mount}] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts})`);
+
+        clearTimeout(this.reconnectTimer);
         this.reconnectTimer = setTimeout(() => {
-            this.isReconnecting = false;
             this.reconnectTimer = null;
-            
-            this.cleanup();
-            
-            this.connect().catch(err => {
-                logger.error('Icecast reconnection failed:', err);
-                this.isReconnecting = false;
-            });
+            this.isReconnecting = false;
+            this.connect();
         }, delay);
     }
 
-    flushBuffer() {
-        if (this.buffer.length > 0 && this.inputStream && !this.inputStream.destroyed) {
-            try {
-                for (const chunk of this.buffer) {
-                    this.inputStream.write(chunk);
-                }
-                this.buffer = [];
-                this.bufferSize = 0;
-                logger.debug('Flushed audio buffer to stream');
-            } catch (error) {
-                logger.error('Error flushing buffer:', error);
-            }
+    startKeepalive() {
+        if (this.keepaliveTimer) return;
+        this.lastWriteAt = Date.now();
+        this.keepaliveTimer = setInterval(() => {
+            if (!this.inputStream || this.inputStream.destroyed) return;
+            const idleFor = Date.now() - this.lastWriteAt;
+            if (idleFor < KEEPALIVE_IDLE_MS) return;
+            // Fill exactly the elapsed gap so the source stays real-time.
+            this.writeToInput(SilenceGenerator.generateSilence(Math.min(idleFor, 2000)));
+        }, KEEPALIVE_TICK_MS);
+        this.keepaliveTimer.unref?.();
+    }
+
+    stopKeepalive() {
+        clearInterval(this.keepaliveTimer);
+        this.keepaliveTimer = null;
+    }
+
+    writeToInput(chunk) {
+        this.lastWriteAt = Date.now();
+        try {
+            this.inputStream.write(chunk);
+        } catch (error) {
+            logger.debug(`[Icecast ${this.config.mount}] write failed: ${error.message}`);
         }
+    }
+
+    flushBuffer() {
+        if (this.buffer.length === 0 || !this.inputStream || this.inputStream.destroyed) return;
+        for (const chunk of this.buffer) {
+            this.writeToInput(chunk);
+        }
+        this.buffer = [];
+        this.bufferSize = 0;
     }
 
     write(chunk) {
         if (!chunk || chunk.length === 0) return;
 
-        if (this.isConnected && this.inputStream && !this.inputStream.destroyed) {
-            try {
-                if (this.buffer.length > 0) {
-                    this.flushBuffer();
-                }
-                
-                const success = this.inputStream.write(chunk);
-                if (!success) {
-                    this.inputStream.once('drain', () => {
-                        logger.debug('Icecast stream drained');
-                    });
-                }
-            } catch (error) {
-                logger.error('Error writing to Icecast stream:', error);
-                this.addToBuffer(chunk);
-                if (!this.isReconnecting) {
-                    this.handleConnectionError();
-                }
-            }
-        } else {
-            this.addToBuffer(chunk);
-            
-            if (!this.isConnected && !this.isReconnecting && this.reconnectAttempts === 0) {
-                this.connect().catch(err => {
-                    logger.error('Failed to connect to Icecast:', err);
-                });
-            }
+        if (this.inputStream && !this.inputStream.destroyed) {
+            if (this.buffer.length > 0) this.flushBuffer();
+            this.writeToInput(chunk);
+            return;
+        }
+
+        this.addToBuffer(chunk);
+        if (!this.ffmpegProcess && !this.isReconnecting && !this.stopped) {
+            this.connect();
         }
     }
 
     addToBuffer(chunk) {
-        if (this.bufferSize + chunk.length <= this.maxBufferSize) {
-            this.buffer.push(chunk);
-            this.bufferSize += chunk.length;
-        } else {
-            while (this.bufferSize + chunk.length > this.maxBufferSize && this.buffer.length > 0) {
-                const removed = this.buffer.shift();
-                this.bufferSize -= removed.length;
-            }
-            this.buffer.push(chunk);
-            this.bufferSize += chunk.length;
+        while (this.bufferSize + chunk.length > this.maxBufferSize && this.buffer.length > 0) {
+            const removed = this.buffer.shift();
+            this.bufferSize -= removed.length;
         }
+        this.buffer.push(chunk);
+        this.bufferSize += chunk.length;
     }
 
-    cleanup() {
+    teardownProcess() {
+        clearTimeout(this.connectTimer);
+        this.connectTimer = null;
+        this.stopKeepalive();
+
         if (this.inputStream) {
             try {
-                this.inputStream.end();
+                this.inputStream.unpipe();
                 this.inputStream.destroy();
             } catch (error) {
-                logger.debug('Error cleaning up input stream:', error);
+                logger.debug('Error cleaning up Icecast input stream:', error);
             }
             this.inputStream = null;
         }
 
         if (this.ffmpegProcess) {
-            try {
-                this.ffmpegProcess.stdin.end();
-                this.ffmpegProcess.kill('SIGTERM');
-            } catch (error) {
-                logger.debug('Error cleaning up FFmpeg process:', error);
-            }
+            const proc = this.ffmpegProcess;
             this.ffmpegProcess = null;
+            try {
+                proc.stdin.end();
+                proc.kill('SIGTERM');
+            } catch (error) {
+                logger.debug('Error cleaning up Icecast FFmpeg process:', error);
+            }
         }
     }
 
     disconnect() {
-        if (this.reconnectTimer) {
-            clearTimeout(this.reconnectTimer);
-            this.reconnectTimer = null;
-        }
-        
-        this.cleanup();
-        
+        this.stopped = true;
+        this.generation++;
+        clearTimeout(this.reconnectTimer);
+        this.reconnectTimer = null;
+        this.teardownProcess();
+
         this.isConnected = false;
         this.isReconnecting = false;
         this.reconnectAttempts = 0;
         this.buffer = [];
         this.bufferSize = 0;
-        
-        logger.info('Disconnected from Icecast server');
+
+        logger.info(`Disconnected from Icecast server (${this.config.mount})`);
     }
 
     getStatus() {
@@ -315,6 +270,7 @@ class IcecastStreamer {
             reconnecting: this.isReconnecting,
             reconnectAttempts: this.reconnectAttempts,
             bufferSize: this.bufferSize,
+            lastError: this.lastError,
             config: {
                 host: this.config.host,
                 port: this.config.port,

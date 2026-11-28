@@ -3,7 +3,7 @@ import SoundCloud from "../lib/soundcloud.js";
 import Gaana from "../lib/gaana.js";
 import SpotifyAPI from "../lib/spotify.js";
 import Yts from "../lib/yts.js";
-import { addYoutubeVideoId, checkSimilarity, durationFormatter } from "../utils/utils.js";
+import { addYoutubeVideoId, checkSimilarity, decodeHtmlEntities, durationFormatter } from "../utils/utils.js";
 import commonConfigService from "./commonConfigService.js";
 import { normalizeSongQuery } from "./metadataProviderService.js";
 import logger from "../utils/logger.js";
@@ -124,7 +124,7 @@ const updateMetadata = (metadata, type, title, url, duration) => {
     checkSimilarity(metadata.originalName, title);
     return {
         ...metadata,
-        title,
+        title: decodeHtmlEntities(title),
         url,
         urlType: type,
         duration: durationFormatter(duration)
@@ -280,7 +280,7 @@ export const searchJioSaavnPlaylist = async (playlistId, requestedBy) => {
     const playlistMetadata = playlistArray
         .filter((audio) => (audio.more_info?.duration || 0) <= 900)
         .map((audio) => ({
-            title: audio.title,
+            title: decodeHtmlEntities(audio.title),
             duration: durationFormatter(audio.more_info?.duration),
             requestedBy: requestedBy,
             url: audio.more_info?.encrypted_media_url,

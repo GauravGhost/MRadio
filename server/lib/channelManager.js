@@ -192,6 +192,7 @@ class ChannelManager {
     }
 
     async deleteChannel(id) {
+        if (id === MAIN_CHANNEL_ID) throw new Error(`Channel '${MAIN_CHANNEL_ID}' is the primary channel and cannot be deleted`);
         const channel = this.channels.get(id);
         if (!channel) throw new Error(`Channel '${id}' not found`);
 

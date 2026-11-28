@@ -4,7 +4,7 @@ import SongQueueManager from "../utils/queue/songQueueManager.js";
 import TokenManager from "../utils/queue/tokenManager.js";
 import BlockListManager from "../utils/queue/blockListManager.js";
 import { generatePlaylistMetadata, generateSongMetadata } from "./metadataFetcherService.js";
-import { durationFormatter } from "../utils/utils.js";
+import { decodeHtmlEntities, durationFormatter } from "../utils/utils.js";
 import logger from "../utils/logger.js";
 import { DEFAULT_TOKEN_ROLE, TOKEN_ROLES } from "../utils/constant.js";
 import DefaultPlaylistMetadataManager from "../utils/queue/defaultPlaylistMetadataManager.js";
@@ -76,7 +76,7 @@ class Service {
         }
         const { title, duration, requestedBy } = ch.currentTrack;
         const formattedDuration = durationFormatter(duration);
-        return { channelId: ch.id, title, duration: formattedDuration, requestedBy };
+        return { channelId: ch.id, title: decodeHtmlEntities(title), duration: formattedDuration, requestedBy };
     }
 
     async getUpcomingSong(channelId) {
@@ -86,7 +86,7 @@ class Service {
         }
         const { title, duration, requestedBy } = ch.tracks[(ch.index + 1) % ch.tracks.length];
         const formattedDuration = durationFormatter(duration);
-        return { channelId: ch.id, title, duration: formattedDuration, requestedBy };
+        return { channelId: ch.id, title: decodeHtmlEntities(title), duration: formattedDuration, requestedBy };
     }
 
     async seekSong(seconds, channelId) {
@@ -135,7 +135,7 @@ class Service {
             const formattedDuration = durationFormatter(item?.duration);
             return {
                 id: index + 1,
-                title: item.title,
+                title: decodeHtmlEntities(item.title),
                 duration: formattedDuration,
                 requestedBy: item.requestedBy || "anonymous",
                 source: item.urlType || "Unknown"

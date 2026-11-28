@@ -83,6 +83,28 @@ export const saveDefaultPlaylistMetadataJson = (data) => {
     return fsHelper.writeToJson(DEFAULT_PLAYLIST_METADATA_LOCATION, data);
 }
 
+const NAMED_ENTITIES = { amp: "&", quot: "\"", apos: "'", lt: "<", gt: ">", nbsp: " " };
+
+/**
+ * Decodes HTML entities in a title. Some providers (e.g. JioSaavn) return
+ * titles like `From &quot;Awarapan 2&quot;`.
+ */
+export const decodeHtmlEntities = (value) => {
+    if (typeof value !== "string" || !value.includes("&")) return value;
+    // Two passes handle double-encoded input such as `&amp;quot;`.
+    let out = value;
+    for (let i = 0; i < 2; i++) {
+        out = out.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, code) => {
+            if (code[0] === "#") {
+                const num = code[1].toLowerCase() === "x" ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+                return Number.isFinite(num) && num > 0 && num <= 0x10ffff ? String.fromCodePoint(num) : match;
+            }
+            return NAMED_ENTITIES[code.toLowerCase()] ?? match;
+        });
+    }
+    return out;
+};
+
 export const getRandomNumber = (min, max) => {
     return Math.floor(Math.random() * (max - min + 1)) + min;
 }

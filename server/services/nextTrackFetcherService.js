@@ -3,7 +3,7 @@ import SongQueueManager from "../utils/queue/songQueueManager.js";
 import cacheManager from "../lib/cacheManager.js";
 import logger from "../utils/logger.js";
 import DefaultPlaylistMetadataManager from "../utils/queue/defaultPlaylistMetadataManager.js";
-import { getRandomNumber } from "../utils/utils.js";
+import { decodeHtmlEntities, getRandomNumber } from "../utils/utils.js";
 import { extname, join } from "path";
 import { COMMON_CONFIG_KEYS, DEFAULT_FALLBACK_LOCATION } from "../utils/constant.js";
 import fsHelper from "../utils/helper/fs-helper.js";
@@ -133,7 +133,7 @@ const emptySongQueueHandler = async (channelId) => {
 const createTrackResponse = (song, cachedPath = null) => {
     return {
         url: cachedPath || song.url,
-        title: song.title,
+        title: decodeHtmlEntities(song.title),
         duration: song.duration,
         requestedBy: song.requestedBy,
         urlType: song.urlType

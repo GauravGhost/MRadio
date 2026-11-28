@@ -7,7 +7,7 @@ import path from 'path';
 import { fetchNextTrack } from "../services/nextTrackFetcherService.js";
 import fsHelper from "../utils/helper/fs-helper.js";
 import logger from "../utils/logger.js";
-import { getFfmpegPath, durationFormatter } from "../utils/utils.js";
+import { getFfmpegPath, durationFormatter, decodeHtmlEntities } from "../utils/utils.js";
 import cacheManager from "./cacheManager.js";
 import {
     DEFAULT_QUEUE_SIZE,
@@ -552,13 +552,9 @@ export class Channel {
         this.index = Math.min(this.index, this.tracks.length - 1);
         this.currentTrack = this.tracks[this.index];
 
-        const metadata = {
-            type: 'metadata',
-            track: this.currentTrack?.url ? this.currentTrack.url.split('/').pop() : null,
-            title: this.currentTrack?.title || '',
-            index: this.index
-        };
-        this.broadcast(Buffer.from(JSON.stringify(metadata)));
+        // Track changes reach clients via emitSongUpdate (Socket.IO). Never write
+        // non-audio bytes into broadcast(): it is the raw MP3 stream that feeds
+        // Icecast and every direct listener.
 
         logger.info(`[Channel:${this.id}] Now playing: ${this.currentTrack?.title || 'Unknown'}`);
         return this.currentTrack;
@@ -698,7 +694,7 @@ export class Channel {
 
             const songData = {
                 channelId: this.id,
-                title: this.currentTrack?.title || 'Unknown',
+                title: decodeHtmlEntities(this.currentTrack?.title) || 'Unknown',
                 duration: this.currentTrack?.duration || '00:00',
                 requestedBy: this.currentTrack?.requestedBy || 'anonymous'
             };
@@ -1010,7 +1006,7 @@ export class Channel {
             isIdle: this.isIdle,
             listeners: this.clients.size,
             currentTrack: this.currentTrack ? {
-                title: this.currentTrack.title,
+                title: decodeHtmlEntities(this.currentTrack.title),
                 duration: this.currentTrack.duration,
                 requestedBy: this.currentTrack.requestedBy
             } : null,
