@@ -140,74 +140,37 @@ const createTrackResponse = (song, cachedPath = null) => {
     };
 }
 
-/**
- * @description Download song from youtube
- * @param {*} songData 
- * @returns 
- */
-const downloadFromYoutube = async (songData) => {
-    const yt = new MyDownloader();
-    const { url } = await yt.downloadVideo(songData.url, songData.title);
-    return { url: url, title: songData.title };
-}
+const DOWNLOADERS = {
+    youtube: (downloader, song, destination) => downloader.downloadVideo(song.url, song.title, destination),
+    jiosaavn: (downloader, song, destination) => downloader.downloadJioSaavn(song.url, song.title, destination),
+    soundcloud: (downloader, song, destination) => downloader.downloadSoundCloud(song.url, song.title, destination),
+    gaana: (downloader, song, destination) => downloader.downloadGaana(song.url, song.title, destination),
+};
 
 /**
- * @description Download song from jiosaavn, just return the url.
- * @param {*} songData 
- * @returns 
- */
-const downloadFromJioSaavn = async (songData) => {
-    const yt = new MyDownloader();
-    const { url } = await yt.downloadJioSaavn(songData.url, songData.title);
-    return { url: url, title: songData.title };
-}
-
-/**
- * @description Download song from soundcloud, just return the url.
- * @param {*} songData 
- * @returns 
- */
-const downloadFromSoundCloud = async (songData) => {
-    const yt = new MyDownloader();
-    const { url } = await yt.downloadSoundCloud(songData.url, songData.title);
-    return { url: url, title: songData.title };
-}
-
-/**
- * @description Download song from gaana, just return the url.
- * @param {*} songData 
- * @returns 
- */
-const downloadFromGaana = async (songData) => {
-    const yt = new MyDownloader();
-    const { url } = await yt.downloadGaana(songData.url, songData.title);
-    return { url: url, title: songData.title };
-}
-
-/**
- * @description Fetching song file by the source type.
- * @param {*} songData 
- * @returns 
+ * @description Resolve a song to a playable local file: the library copy if there is
+ * one, otherwise a fresh download into the library. Counts the play either way.
  */
 const fetchByUrlType = async (songData) => {
-    if (songData.urlType !== 'fallback' && !commonConfigService.isSourceEnabled(songData.urlType, 'download')) {
-        throw new Error(`Download source '${songData.urlType}' is disabled`);
+    if (songData.urlType === 'fallback') {
+        return { url: songData.url, title: songData.title };
     }
 
-    switch (songData.urlType) {
-        case 'youtube':
-            return await downloadFromYoutube(songData);
-        case 'jiosaavn':
-            return await downloadFromJioSaavn(songData);
-        case 'soundcloud':
-            return await downloadFromSoundCloud(songData);
-        case 'gaana':
-            return await downloadFromGaana(songData);
-        case 'fallback':
-            return { url: songData.url, title: songData.title };
-        default:
-            throw new Error(`Unsupported URL type: ${songData.urlType}`);
+    const download = DOWNLOADERS[songData.urlType];
+    if (!download) {
+        throw new Error(`Unsupported URL type: ${songData.urlType}`);
     }
+
+    // A song already in the library plays even if its download source is disabled.
+    const url = await cacheManager.acquire(songData.title, async (destination) => {
+        if (!commonConfigService.isSourceEnabled(songData.urlType, 'download')) {
+            throw new Error(`Download source '${songData.urlType}' is disabled`);
+        }
+        await download(new MyDownloader(), songData, destination);
+    });
+
+    cacheManager.recordPlay(songData.title);
+    return { url, title: songData.title };
 }
 
 /**
@@ -237,18 +200,9 @@ export const fetchNextTrack = async (channelId, genre = 'all') => {
         let currentTrack = null;
         try {
             currentTrack = new SongQueueManager(channelId).getFirstFromQueue();
-            let songResult;
-
             const trackToProcess = currentTrack ?? await emptySongQueueHandler(channelId);
 
-            const cachedPath = cacheManager.getFromCache(trackToProcess.title);
-            if (cachedPath) {
-                logger.info(`Using cached version of: ${trackToProcess.title}`);
-                removeQueuedTrack(channelId, currentTrack);
-                return createTrackResponse(trackToProcess, cachedPath);
-            }
-
-            songResult = await fetchByUrlType(trackToProcess);
+            const songResult = await fetchByUrlType(trackToProcess);
             removeQueuedTrack(channelId, currentTrack);
             return createTrackResponse({
                 ...songResult,

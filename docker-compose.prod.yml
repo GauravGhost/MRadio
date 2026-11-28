@@ -13,6 +13,7 @@ services:
       - FFMPEG_ENV=production
       - TZ=${TZ:-Asia/Kolkata}
       - LOG_LEVEL=${LOG_LEVEL:-info}
+      - CACHE_SIZE_MB=${CACHE_SIZE_MB:-1024}
       - X_ADMIN_API_KEY=${X_ADMIN_API_KEY:?X_ADMIN_API_KEY is required}
       - X_ADMIN_TOKEN_KEY=${X_ADMIN_TOKEN_KEY:?X_ADMIN_TOKEN_KEY is required}
       - SPOTIFY_CLIEND_ID=${SPOTIFY_CLIEND_ID:-}

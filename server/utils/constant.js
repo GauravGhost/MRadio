@@ -10,7 +10,6 @@ export const DEFAULT_TOKEN_ROLE = TOKEN_ROLES.USER;
 
 export const DEFAULT_CACHE_LOCATION = "cache";
 
-export const DEFAULT_TRACKS_LOCATION = "media/tracks";
 export const DEFAULT_FALLBACK_LOCATION = "media/fallback";
 
 export const SONG_QUEUE_LOCATION = "data/queue.json";
@@ -22,7 +21,17 @@ export const COMMON_CONFIG_LOCATION = "data/commonConfig.json";
 
 export const DEFAULT_QUEUE_SIZE = process.env.QUEUE_BUFFER_SIZE ? parseInt(process.env.QUEUE_BUFFER_SIZE, 10) : 2;
 export const SONG_METADATA_UPDATE_TIME = 2 * 24 * 60 * 60 * 1000; // 2 days
-export const CACHE_SIZE = 1024 * 1024 * 1024; // 1 GB
+// Space for songs kept for replay. Songs in use (playing, queued, downloading,
+// previous) never count and are never evicted, so 0 means "keep nothing extra".
+const parsedCacheSizeMb = Number.parseInt(process.env.CACHE_SIZE_MB ?? "", 10);
+export const CACHE_SIZE = (Number.isFinite(parsedCacheSizeMb) && parsedCacheSizeMb >= 0 ? parsedCacheSizeMb : 1024) * 1024 * 1024;
+export const TRACK_STATS_LOCATION = "data/trackStats.json";
+// A song's play count halves over this period, so only recent popularity counts.
+export const CACHE_POPULARITY_HALF_LIFE_MS = 14 * 24 * 60 * 60 * 1000;
+// Played songs stay in the library from this decayed score: two plays within ~2 weeks.
+export const CACHE_KEEP_MIN_SCORE = 1.5;
+// A partial download untouched for this long belongs to no live download.
+export const CACHE_INCOMING_STALE_MS = 30 * 60 * 1000;
 
 
 export const RESUME_MAX_GAP_MS = (process.env.RESUME_MAX_GAP_SECONDS ? parseInt(process.env.RESUME_MAX_GAP_SECONDS, 10) : 180) * 1000;

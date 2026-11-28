@@ -3,15 +3,12 @@ import { PassThrough } from "stream";
 import Throttle from "throttle";
 import ffmpeg from "fluent-ffmpeg";
 import { spawn } from "child_process";
-import path from 'path';
 import { fetchNextTrack } from "../services/nextTrackFetcherService.js";
-import fsHelper from "../utils/helper/fs-helper.js";
 import logger from "../utils/logger.js";
 import { getFfmpegPath, durationFormatter, decodeHtmlEntities } from "../utils/utils.js";
 import cacheManager from "./cacheManager.js";
 import {
     DEFAULT_QUEUE_SIZE,
-    DEFAULT_TRACKS_LOCATION,
     RESUME_MAX_GAP_MS,
     RESUME_MIN_REMAINING_SECONDS,
 } from "../utils/constant.js";
@@ -96,27 +93,6 @@ export class Channel {
     }
 
     /**
-     * Move anything left in the download directory into the cache so tracks
-     */
-    migrateStrayTracks(dir) {
-        const tracksDir = path.join(process.cwd(), dir);
-        if (!fsHelper.exists(tracksDir)) return;
-
-        const files = fsHelper.listFiles(tracksDir);
-        for (const file of files) {
-            const filePath = path.join(tracksDir, file);
-            try {
-                const success = cacheManager.moveToCache(filePath, path.basename(file, '.mp3'));
-                if (!success) {
-                    fsHelper.delete(filePath);
-                }
-            } catch (error) {
-                logger.error(`[Channel:${this.id}] Error processing file ${file}:`, error);
-            }
-        }
-    }
-
-    /**
      * Resolve a persisted track back to a playable local file.
      */
     resolveTrack(track) {
@@ -127,23 +103,13 @@ export class Channel {
     }
 
     /**
-     * Move a finished download into the cache. Only files in the download dir qualify:
-     * a track already playing from the cache would be "moved" onto itself, which copies
-     * in place and then deletes the only copy; fallback files must stay where they are.
+     * Every file this channel still needs: the playing track, the queue, and the
+     * previous track (for "previous"). The library never deletes these.
      */
-    archivePlayedTrack(track) {
-        if (!track?.url) return;
-
-        const normalizedPath = track.url.replace(/\\/g, '/');
-        if (!normalizedPath.startsWith(`${DEFAULT_TRACKS_LOCATION}/`) || !fsHelper.exists(track.url)) {
-            return;
-        }
-
-        const sourcePath = track.url;
-        const cacheKey = cacheManager.cacheKeyFromPath(sourcePath);
-        setTimeout(() => {
-            cacheManager.moveToCache(sourcePath, cacheKey);
-        }, 100);
+    getTrackPathsInUse() {
+        return [this.currentTrack, this.previousTrack, ...this.tracks]
+            .map((track) => track?.url)
+            .filter(Boolean);
     }
 
     /**
@@ -203,12 +169,9 @@ export class Channel {
         });
     }
 
-    async restoreSession(dir) {
+    async restoreSession() {
         const state = playbackStateStore.read(this.id);
         if (!state) return false;
-
-        // Tracks downloaded before the restart may still sit in the tracks dir.
-        this.migrateStrayTracks(dir);
 
         const restorableTracks = this.buildRestorableTracks(state);
         const decision = decideResume(state, {
@@ -341,6 +304,12 @@ export class Channel {
             return;
         }
 
+        // Check before stopping the current track, so a missing file never leaves silence.
+        if (!this.ensureTrackFile(this.previousTrack)) {
+            logger.info(`[Channel:${this.id}] Previous track ${this.previousTrack?.title || 'Unknown'} is no longer available`);
+            return;
+        }
+
         this.isTransitioning = true;
 
         try {
@@ -348,21 +317,6 @@ export class Channel {
             logger.info(`[Channel:${this.id}] Going to previous track:`, this.previousTrack?.title || 'Unknown');
 
             await this.cleanupCurrentStream();
-
-            if (this.previousTrack?.url) {
-                if (this.previousTrack.url.startsWith(`${DEFAULT_TRACKS_LOCATION}/`)) {
-                    const cachedPath = cacheManager.getFromCache(this.previousTrack?.title);
-                    if (cachedPath) {
-                        this.previousTrack.url = cachedPath;
-                    } else {
-                        logger.info(`[Channel:${this.id}] Previous track ${this.previousTrack?.title || 'Unknown'} not found in cache`);
-                        return;
-                    }
-                }
-            } else {
-                logger.info(`[Channel:${this.id}] Previous track URL is missing`);
-                return;
-            }
 
             const temp = this.currentTrack;
             this.currentTrack = this.previousTrack;
@@ -521,6 +475,7 @@ export class Channel {
 
     clearQueue() {
         this.tracks = [];
+        cacheManager.scheduleCleanup();
         logger.info(`[Channel:${this.id}] Cleared queue`);
         return true;
     }
@@ -540,20 +495,18 @@ export class Channel {
             }
             if (removedCount > 0) {
                 this.tracks = newTracks;
+                cacheManager.scheduleCleanup();
                 this.ensureQueueSize();
             }
         }
     }
 
-    async loadTracks(dir) {
+    async loadTracks() {
         try {
             this.tracks = [];
             this.index = 0;
             this.currentTrack = null;
             this.isDownloading = false;
-
-            logger.info(`[Channel:${this.id}] Cleaning up tracks directory...`);
-            this.migrateStrayTracks(dir);
 
             logger.info(`[Channel:${this.id}] Loading initial tracks...`);
 
@@ -647,9 +600,8 @@ export class Channel {
                 this.previousTrack = { ...this.currentTrack };
             }
 
-            this.archivePlayedTrack(this.tracks[0]);
-
             this.tracks.shift();
+            cacheManager.scheduleCleanup();
             this.index = 0;
 
             if (hasNextTrack) {
@@ -877,10 +829,8 @@ export class Channel {
                 this.previousTrack = { ...this.currentTrack };
             }
 
-            const currentTrack = this.tracks[0];
-            this.archivePlayedTrack(currentTrack);
-
             this.tracks.shift();
+            cacheManager.scheduleCleanup();
             this.index = 0;
             await this.ensureQueueSize();
 

@@ -1,9 +1,9 @@
 import path from 'path';
 import { Channel } from './channel.js';
+import cacheManager from './cacheManager.js';
 import fsHelper from '../utils/helper/fs-helper.js';
 import logger from '../utils/logger.js';
 import TokenManager from '../utils/queue/tokenManager.js';
-import { DEFAULT_TRACKS_LOCATION } from '../utils/constant.js';
 
 const DATA_FILE = path.join(process.cwd(), 'data', 'channels.json');
 
@@ -75,12 +75,28 @@ class ChannelManager {
             logger.info('[ChannelManager] No channels configured. Create one via POST /api/channels.');
         }
 
+        const starts = [];
         for (const channel of this.channels.values()) {
             this.attachIcecastToChannel(channel);
-            this.startChannel(channel);
+            starts.push(this.startChannel(channel));
         }
 
+        // Library cleanup may only run once every channel has restored its session,
+        // or it could delete the files a session is about to resume.
+        Promise.allSettled(starts).then(() => {
+            cacheManager.setPinnedPathsProvider(() => this.getTrackPathsInUse());
+            cacheManager.scheduleCleanup();
+        });
+
         this.initialized = true;
+    }
+
+    getTrackPathsInUse() {
+        const paths = [];
+        for (const channel of this.channels.values()) {
+            paths.push(...channel.getTrackPathsInUse());
+        }
+        return paths;
     }
 
     /**
@@ -88,12 +104,12 @@ class ChannelManager {
      */
     async startChannel(channel) {
         try {
-            const resumed = await channel.restoreSession(DEFAULT_TRACKS_LOCATION);
+            const resumed = await channel.restoreSession();
 
             if (resumed) {
                 logger.info(`[ChannelManager] Resumed previous session for channel "${channel.id}"`);
             } else {
-                await channel.loadTracks(DEFAULT_TRACKS_LOCATION);
+                await channel.loadTracks();
                 logger.info(`[ChannelManager] Started a fresh session for channel "${channel.id}"`);
             }
 
@@ -181,7 +197,7 @@ class ChannelManager {
         // Attach Icecast relay stream if Icecast is configured
         this.attachIcecastToChannel(channel);
 
-        await channel.loadTracks(DEFAULT_TRACKS_LOCATION);
+        await channel.loadTracks();
         channel.play();
 
         logger.info(`[ChannelManager] Created new channel: ${cleanId}`);

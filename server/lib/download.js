@@ -6,9 +6,8 @@ import logger from '../utils/logger.js';
 import ffmpeg from 'fluent-ffmpeg';
 import { getFfmpegPath, getCookiesPath } from '../utils/utils.js';
 import axios from 'axios';
-import cacheManager from './cacheManager.js';
 import fsHelper from '../utils/helper/fs-helper.js';
-import { DEFAULT_TRACKS_LOCATION, GANAA_REQUEST_HEADERS } from '../utils/constant.js';
+import { GANAA_REQUEST_HEADERS } from '../utils/constant.js';
 import SoundCloud from './soundcloud.js';
 import { createDownloadLinks } from '../utils/crypto.js';
 
@@ -50,22 +49,10 @@ class MyDownloader {
         }
     }
 
-    async downloadVideo(url, title, outputPath = DEFAULT_TRACKS_LOCATION) {
-        // Check if song exists in cache first
-        const cachedPath = cacheManager.getFromCache(title);
-        if (cachedPath) {
-            logger.info(`Using cached version of: ${title}`);
-            return { url: cachedPath };
-        }
+    // Download methods write a finished mp3 to outputFilePath. Library lookups,
+    // de-duplication and the final move are handled by CacheManager.acquire().
 
-        // Ensure tracks directory exists
-        if (!fsHelper.exists(outputPath)) {
-            fsHelper.createDirectory(outputPath);
-            logger.info(`Created directory: ${outputPath}`);
-        }
-
-        // Get consistent file path
-        const outputFilePath = cacheManager.getOriginalPath(title);
+    async downloadVideo(url, title, outputFilePath) {
         logger.info(`Downloading ${title} to ${outputFilePath}`);
         try {
             const { getYtDlpOptions } = await import('../utils/ytdlConfig.js');
@@ -96,25 +83,8 @@ class MyDownloader {
         }
     }
 
-    async downloadFromUrl(url, title, outputPath = DEFAULT_TRACKS_LOCATION) {
-        // Check if song exists in cache first
-        const cachedPath = cacheManager.getFromCache(title);
-        if (cachedPath) {
-            logger.info(`Using cached version of: ${title}`);
-            return { url: cachedPath };
-        }
-
-        // Ensure tracks directory exists
-        if (!fsHelper.exists(outputPath)) {
-            fsHelper.createDirectory(outputPath);
-            logger.info(`Created directory: ${outputPath}`);
-        }
-
-        // Get consistent file paths
-        const outputFilePath = cacheManager.getOriginalPath(title);
-        const safeTitle = title.replace(/[<>:"/\\|?*]/g, '');
-        const tempFile = path.join(outputPath, `temp_${safeTitle}.mp3`);
-        logger.info(`Downloading ${title} to ${outputFilePath}`);
+    async downloadFromUrl(url, title, outputFilePath) {
+        const tempFile = path.join(path.dirname(outputFilePath), `temp_${path.basename(outputFilePath)}`);
 
         try {
             logger.info(`Downloading ${title} from URL to ${outputFilePath}`);
@@ -162,32 +132,18 @@ class MyDownloader {
         }
     }
 
-    async downloadSoundCloud(url, title){
+    async downloadSoundCloud(url, title, outputFilePath){
         const download = new SoundCloud();
         const streamUrl = await download.fetchStreamUrl(url);
-        return await this.downloadFromUrl(streamUrl, title)
+        return await this.downloadFromUrl(streamUrl, title, outputFilePath)
     }
 
-    async downloadJioSaavn(url, title){
+    async downloadJioSaavn(url, title, outputFilePath){
         const streamUrl = createDownloadLinks(url)[3].url;
-        return await this.downloadFromUrl(streamUrl, title)
+        return await this.downloadFromUrl(streamUrl, title, outputFilePath)
     }
 
-    async downloadGaana(url, title, outputPath = DEFAULT_TRACKS_LOCATION) {
-        // Check if song exists in cache first
-        const cachedPath = cacheManager.getFromCache(title);
-        if (cachedPath) {
-            logger.info(`Using cached version of: ${title}`);
-            return { url: cachedPath };
-        }
-
-        // Ensure tracks directory exists
-        if (!fsHelper.exists(outputPath)) {
-            fsHelper.createDirectory(outputPath);
-            logger.info(`Created directory: ${outputPath}`);
-        }
-
-        const outputFilePath = cacheManager.getOriginalPath(title);
+    async downloadGaana(url, title, outputFilePath) {
         logger.info(`Downloading ${title} from Gaana HLS to ${outputFilePath}`);
 
         try {

@@ -71,7 +71,7 @@ TZ=Asia/Kolkata
 ### 3. Create Required Directories
 
 ```bash
-mkdir -p cache data logs media/tracks media/fallback config
+mkdir -p cache data logs media/fallback config
 ```
 
 ### 4. Start the Server
@@ -370,6 +370,7 @@ socket.on('queueUpdate', (queueData) => {
 | `TZ` | No | `Asia/Kolkata` | Timezone |
 | `QUEUE_BUFFER_SIZE` | No | `2` | Queue buffer size |
 | `RESUME_MAX_GAP_SECONDS` | No | `180` | Max gap for session resume |
+| `CACHE_SIZE_MB` | No | `1024` | Space for songs kept for replay. Songs playing, queued or downloading never count; `0` keeps nothing extra |
 | `X_ADMIN_API_KEY` | **Yes** | - | Admin API key |
 | `X_ADMIN_TOKEN_KEY` | **Yes** | - | Admin token key |
 | `SPOTIFY_CLIEND_ID` | No | - | Spotify client ID (metadata provider, only used when enabled) |
@@ -447,11 +448,10 @@ MRadio/
 │   ├── lib/           # Platform integrations (YouTube, JioSaavn, etc.)
 │   ├── services/      # Business logic
 │   └── utils/         # Utilities & constants
-├── cache/             # Cached audio files
+├── cache/             # Song library: tracks play from here; popular ones are kept
 ├── data/              # Runtime data (queues, configs)
 ├── logs/              # Application logs
 ├── media/
-│   ├── tracks/        # Downloaded tracks
 │   └── fallback/      # Fallback audio
 ├── config/            # Configuration files
 ├── docker-compose.yml
