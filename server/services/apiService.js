@@ -220,12 +220,28 @@ class Service {
             throw new Error("Username is required");
         }
         const songQueue = new SongQueueManager(channelId);
-        const removedItem = songQueue.removeLastSongRequestedByUser(requestedBy);
-        
+        let removedItem = songQueue.removeLastSongRequestedByUser(requestedBy);
+
+        // Songs already pulled into the channel's pre-download buffer are no longer
+        // in the song queue. Search the upcoming buffered tracks too (index 0 is the
+        // track currently playing and is never removed here).
+        if (!removedItem) {
+            const ch = this.resolveChannel(channelId);
+            const tracks = ch.tracks || [];
+            for (let i = tracks.length - 1; i >= 1; i--) {
+                if (tracks[i]?.requestedBy === requestedBy) {
+                    [removedItem] = tracks.splice(i, 1);
+                    ch.persistState?.();
+                    ch.ensureQueueSize();
+                    break;
+                }
+            }
+        }
+
         if (!removedItem) {
             throw new Error(`No songs found in queue for User: @${requestedBy}`);
         }
-        
+
         return { channelId, title: removedItem.title, duration: removedItem.duration, requestedBy: removedItem.requestedBy };
     }
 
