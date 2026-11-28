@@ -11,7 +11,7 @@ RUN apk add --no-cache \
     ffmpeg \
     wget
 
-RUN pip3 install --break-system-packages --upgrade yt-dlp \
+RUN pip3 install --break-system-packages --upgrade "yt-dlp[default]" \
     && mkdir -p /opt/yt-dlp \
     && ln -sf "$(command -v yt-dlp)" /opt/yt-dlp/yt-dlp \
     && /opt/yt-dlp/yt-dlp --version
