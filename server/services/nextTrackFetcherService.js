@@ -214,14 +214,29 @@ const fetchByUrlType = async (songData) => {
  * @description Next song Fetch Logic
  * @returns 
  */
+/**
+ * Drops one specific track from the channel's user queue. Re-reads the queue from disk
+ * first: a download can take a while, and songs added meanwhile must not be overwritten
+ * by a stale copy of the queue.
+ */
+const removeQueuedTrack = (channelId, track) => {
+    if (!track) return;
+    let removed = false;
+    new SongQueueManager(channelId).removeWhere(item => {
+        if (removed || item.url !== track.url) return false;
+        removed = true;
+        return true;
+    });
+}
+
 export const fetchNextTrack = async (channelId, genre = 'all') => {
-    const songQueue = new SongQueueManager(channelId);
     let retryCount = 0;
     const MAX_RETRIES = 3;
 
     const tryFetchTrack = async () => {
+        let currentTrack = null;
         try {
-            const currentTrack = songQueue.getFirstFromQueue();
+            currentTrack = new SongQueueManager(channelId).getFirstFromQueue();
             let songResult;
 
             const trackToProcess = currentTrack ?? await emptySongQueueHandler(channelId);
@@ -229,12 +244,12 @@ export const fetchNextTrack = async (channelId, genre = 'all') => {
             const cachedPath = cacheManager.getFromCache(trackToProcess.title);
             if (cachedPath) {
                 logger.info(`Using cached version of: ${trackToProcess.title}`);
-                if (currentTrack) songQueue.removeFromFront();
+                removeQueuedTrack(channelId, currentTrack);
                 return createTrackResponse(trackToProcess, cachedPath);
             }
 
             songResult = await fetchByUrlType(trackToProcess);
-            if (currentTrack) songQueue.removeFromFront();
+            removeQueuedTrack(channelId, currentTrack);
             return createTrackResponse({
                 ...songResult,
                 requestedBy: trackToProcess.requestedBy,
@@ -250,7 +265,9 @@ export const fetchNextTrack = async (channelId, genre = 'all') => {
             };
             logger.error('Error fetching track:', errorInfo);
 
-            songQueue.removeFromFront();
+            // Only drop the user's song that failed; a failed auto/playlist track must
+            // never take a freshly requested song down with it.
+            removeQueuedTrack(channelId, currentTrack);
             retryCount++;
 
             if (retryCount >= MAX_RETRIES) {
