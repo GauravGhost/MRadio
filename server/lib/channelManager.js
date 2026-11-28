@@ -3,7 +3,7 @@ import { Channel } from './channel.js';
 import fsHelper from '../utils/helper/fs-helper.js';
 import logger from '../utils/logger.js';
 import TokenManager from '../utils/queue/tokenManager.js';
-import { DEFAULT_TRACKS_LOCATION, MAIN_CHANNEL_ID } from '../utils/constant.js';
+import { DEFAULT_TRACKS_LOCATION } from '../utils/constant.js';
 
 const DATA_FILE = path.join(process.cwd(), 'data', 'channels.json');
 
@@ -70,12 +70,9 @@ class ChannelManager {
 
         this.loadChannelsFromDisk();
 
-        // Seeding main channel if channel not exist
+        // There is no default channel: every channel is created (and can be deleted) through the API.
         if (this.channels.size === 0) {
-            const channel = new Channel(MAIN_CHANNEL_ID, 'Main', 'all');
-            this.channels.set(MAIN_CHANNEL_ID, channel);
-            this.saveChannelsToDisk();
-            logger.info(`[ChannelManager] No channels found. Seeded initial channel "${MAIN_CHANNEL_ID}"`);
+            logger.info('[ChannelManager] No channels configured. Create one via POST /api/channels.');
         }
 
         for (const channel of this.channels.values()) {
@@ -192,7 +189,6 @@ class ChannelManager {
     }
 
     async deleteChannel(id) {
-        if (id === MAIN_CHANNEL_ID) throw new Error(`Channel '${MAIN_CHANNEL_ID}' is the primary channel and cannot be deleted`);
         const channel = this.channels.get(id);
         if (!channel) throw new Error(`Channel '${id}' not found`);
 

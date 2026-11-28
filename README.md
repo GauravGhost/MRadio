@@ -138,8 +138,8 @@ you can hand a client a key that controls only its own channel:
 **Unknown channels are rejected.** Any channel-scoped request naming a channel that does not exist
 returns `404` (`NOT_FOUND`) - for every caller, including admin tokens and the env admin credentials.
 
-On a fresh install the server seeds a single ordinary channel with id `main`
-that plays the default playlist. (Icecast mount `/main.mp3`).
+There is no default channel. A fresh install starts with no channels - create one with
+`POST /api/channels`. Every channel, whatever its id, can be deleted.
 
 Fallback playlists can be added to a channel (`channelId`); a channel with its own
 active playlists uses only those, otherwise it falls back to the global (channel-less) playlist pool.
