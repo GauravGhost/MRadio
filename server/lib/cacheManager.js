@@ -68,6 +68,25 @@ class CacheManager {
         }
     }
 
+    cacheKeyFromPath(filePath) {
+        return path.basename(String(filePath).replace(/\\/g, '/'), '.mp3');
+    }
+
+    /**
+     * Path a track can play from right now, or null if its file is gone. A finished
+     * track is moved from the download dir into the cache, so another queue entry or a
+     * restored session can still hold the old download-dir path.
+     */
+    resolveTrackPath(track) {
+        if (!track?.url) return null;
+        if (fsHelper.exists(track.url)) return track.url;
+        if (track.urlType === 'fallback') return null;
+
+        const candidates = [this.getCachedPath(this.cacheKeyFromPath(track.url))];
+        if (track.title) candidates.push(this.getCachedPath(track.title));
+        return candidates.find((candidate) => fsHelper.exists(candidate)) ?? null;
+    }
+
     getFromCache(title) {
         const cachedPath = this.getCachedPath(title);
         if (this.isCached(title)) {

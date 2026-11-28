@@ -3,6 +3,7 @@ import { PassThrough } from 'stream';
 import logger from '../utils/logger.js';
 import { getFfmpegPath } from '../utils/utils.js';
 import SilenceGenerator from './silenceGenerator.js';
+import { redactSecrets } from '../utils/redact.js';
 
 // Icecast drops a source after `source-timeout` (10s by default) without data.
 // Whenever the channel produces no audio for this long (pause, slow track
@@ -96,7 +97,9 @@ class IcecastStreamer {
 
         proc.stderr.on('data', (data) => {
             if (generation !== this.generation) return;
-            const message = data.toString().trim();
+            // FFmpeg echoes the icecast:// URL (with the source password) in its errors,
+            // and lastError is also served by the status API.
+            const message = redactSecrets(data.toString().trim());
             if (/Header missing|Invalid data found|Estimating duration/i.test(message)) {
                 return;
             }
@@ -110,7 +113,7 @@ class IcecastStreamer {
 
         proc.on('error', (error) => {
             if (generation !== this.generation) return;
-            this.lastError = error.message;
+            this.lastError = redactSecrets(error.message);
             logger.error(`[Icecast ${mount}] FFmpeg process error: ${error.message}`);
             this.handleProcessExit(generation);
         });

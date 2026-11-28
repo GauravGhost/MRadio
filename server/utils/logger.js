@@ -1,6 +1,16 @@
 import winston from 'winston';
 import DailyRotateFile from 'winston-daily-rotate-file';
 import path from 'path';
+import { redactValue } from './redact.js';
+
+// Runs before every transport so no credential reaches a log file or the console.
+const redactFormat = winston.format((info) => {
+    for (const key of Object.keys(info)) {
+        if (key === 'level' || key === 'timestamp') continue;
+        info[key] = redactValue(info[key]);
+    }
+    return info;
+});
 
 const customFormat = winston.format.combine(
     winston.format.timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }),
@@ -111,6 +121,7 @@ const getTransports = () => {
 
 const logger = winston.createLogger({
     level: process.env.LOG_LEVEL || 'info',
+    format: redactFormat(),
     transports: getTransports()
 });
 

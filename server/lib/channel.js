@@ -122,12 +122,70 @@ export class Channel {
     resolveTrack(track) {
         if (!track?.title) return null;
 
-        if (track.urlType === 'fallback') {
-            return track.url && fsHelper.exists(track.url) ? { ...track } : null;
+        const playablePath = cacheManager.resolveTrackPath(track);
+        return playablePath ? { ...track, url: playablePath } : null;
+    }
+
+    /**
+     * Move a finished download into the cache. Only files in the download dir qualify:
+     * a track already playing from the cache would be "moved" onto itself, which copies
+     * in place and then deletes the only copy; fallback files must stay where they are.
+     */
+    archivePlayedTrack(track) {
+        if (!track?.url) return;
+
+        const normalizedPath = track.url.replace(/\\/g, '/');
+        if (!normalizedPath.startsWith(`${DEFAULT_TRACKS_LOCATION}/`) || !fsHelper.exists(track.url)) {
+            return;
         }
 
-        const cachedPath = cacheManager.getFromCache(track.title);
-        return cachedPath ? { ...track, url: cachedPath } : null;
+        const sourcePath = track.url;
+        const cacheKey = cacheManager.cacheKeyFromPath(sourcePath);
+        setTimeout(() => {
+            cacheManager.moveToCache(sourcePath, cacheKey);
+        }, 100);
+    }
+
+    /**
+     * Point the track at wherever its file lives now. False if it is gone entirely.
+     */
+    ensureTrackFile(track) {
+        const playablePath = cacheManager.resolveTrackPath(track);
+        if (!playablePath) return false;
+
+        if (playablePath !== track.url) {
+            logger.info(`[Channel:${this.id}] "${track.title}" moved from ${track.url} to ${playablePath}`);
+            track.url = playablePath;
+        }
+        return true;
+    }
+
+    /**
+     * Drop the current track because its file no longer exists, and move on, instead of
+     * handing FFmpeg a missing path (which fails and restarts the same track).
+     */
+    async skipUnplayableTrack() {
+        const track = this.currentTrack;
+        logger.error(`[Channel:${this.id}] File for "${track?.title || 'Unknown'}" is missing (${track?.url}); skipping it`);
+
+        this.consumeResumeOffset();
+        const position = this.tracks.indexOf(track);
+        if (position !== -1) {
+            this.tracks.splice(position, 1);
+        }
+        this.index = 0;
+        this.currentTrack = null;
+        this.ensureQueueSize();
+
+        const deadline = Date.now() + 5000;
+        while (this.tracks.length === 0 && Date.now() < deadline) {
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+
+        if (this.tracks.length > 0) {
+            return this.play(true);
+        }
+        this.playing = false;
     }
 
     buildRestorableTracks(state) {
@@ -183,7 +241,17 @@ export class Channel {
 
     isStreamAlive() {
         if (!this.playing || this.isIdle) return true;
-        return this.isFfmpegRunning();
+        return this.isFfmpegRunning() || this.isDrainingFinishedTrack();
+    }
+
+    /**
+     * FFmpeg transcodes faster than real time, so it exits cleanly while the throttle
+     * is still playing out the end of the track. That is healthy, not a dead engine.
+     */
+    isDrainingFinishedTrack() {
+        const throttle = this.throttle;
+        return this.ffmpegProcess?.exitCode === 0
+            && !!throttle && !throttle.destroyed && !throttle.readableEnded;
     }
 
     isFfmpegRunning() {
@@ -579,20 +647,7 @@ export class Channel {
                 this.previousTrack = { ...this.currentTrack };
             }
 
-            const currentTrack = this.tracks[0];
-            if (currentTrack?.url) {
-                const normalizedPath = currentTrack.url.replace(/\\/g, '/');
-                if (normalizedPath.includes('cache')) {
-                } else if (!normalizedPath.startsWith(`${DEFAULT_TRACKS_LOCATION}/`)) {
-                } else if (fsHelper.exists(currentTrack.url)) {
-                    const title = currentTrack.title || path.basename(currentTrack.url, '.mp3');
-                    if (title) {
-                        setTimeout(() => {
-                            cacheManager.moveToCache(currentTrack.url, title);
-                        }, 100);
-                    }
-                }
-            }
+            this.archivePlayedTrack(this.tracks[0]);
 
             this.tracks.shift();
             this.index = 0;
@@ -667,6 +722,10 @@ export class Channel {
         try {
             if (useNewTrack || !this.currentTrack) {
                 this.getNextTrack();
+            }
+
+            if (!this.ensureTrackFile(this.currentTrack)) {
+                return this.skipUnplayableTrack();
             }
 
             // Offset into the track to start from - non-zero only when resuming.
@@ -819,14 +878,7 @@ export class Channel {
             }
 
             const currentTrack = this.tracks[0];
-            if (currentTrack?.url && fsHelper.exists(currentTrack.url)) {
-                const title = currentTrack.title || path.basename(currentTrack.url, '.mp3');
-                if (title) {
-                    setTimeout(() => {
-                        cacheManager.moveToCache(currentTrack.url, title);
-                    }, 100);
-                }
-            }
+            this.archivePlayedTrack(currentTrack);
 
             this.tracks.shift();
             this.index = 0;

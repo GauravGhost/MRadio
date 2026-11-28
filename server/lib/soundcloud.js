@@ -3,6 +3,14 @@ import logger from "../utils/logger.js";
 import { checkSimilarity, isCleanMatch } from "../utils/utils.js";
 import { getYtDlpOptions } from '../utils/ytdlConfig.js';
 
+const describeHost = (url) => {
+    try {
+        return new URL(url).hostname.replace(/^www\./, '');
+    } catch {
+        return 'unknown host';
+    }
+};
+
 class SoundCloud {
     async getSongBySongName(songName, retryCount = 1) {
         try {
@@ -49,11 +57,13 @@ class SoundCloud {
                 format: 'bestaudio/best',
                 getUrl: true
             });
-            logger.info(`Fetching SoundCloud stream URL for: ${url}`);
+            logger.info(`Fetching stream URL (${describeHost(url)}) for: ${url}`);
             const streamUrl = await ytdl(url, options);
             return streamUrl;
         } catch (error) {
-            logger.error(`SoundCloud fetch stream error: ${error.message}`);
+            // The "soundcloud" source resolves tracks through a YouTube search, so name
+            // the host actually hit; otherwise YouTube failures read as SoundCloud ones.
+            logger.error(`Stream URL fetch failed (${describeHost(url)}): ${error.message}`);
             throw error;
         }
     }
