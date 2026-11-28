@@ -321,6 +321,9 @@ export class Channel {
             const temp = this.currentTrack;
             this.currentTrack = this.previousTrack;
             this.previousTrack = temp;
+            // Keep the queue in sync with what is playing.
+            this.tracks.unshift(this.currentTrack);
+            this.index = 0;
 
             this.playing = true;
             await this.play(false);
@@ -473,9 +476,18 @@ export class Channel {
         return this.tracks;
     }
 
+    dropCurrentFromQueue() {
+        const position = this.tracks.indexOf(this.currentTrack);
+        if (position !== -1) {
+            this.tracks.splice(position, 1);
+        }
+    }
+
     clearQueue() {
-        this.tracks = [];
+        // Keep the currently playing track.
+        this.tracks = this.tracks.filter((track) => track === this.currentTrack);
         cacheManager.scheduleCleanup();
+        this.persistState();
         logger.info(`[Channel:${this.id}] Cleared queue`);
         return true;
     }
@@ -592,15 +604,14 @@ export class Channel {
             this.playing = false;
             logger.info(`[Channel:${this.id}] Skipping song:`, this.currentTrack?.title || 'Unknown');
 
-            const hasNextTrack = this.tracks.length > 1;
-
             await this.cleanupCurrentStream();
 
             if (this.currentTrack) {
                 this.previousTrack = { ...this.currentTrack };
             }
 
-            this.tracks.shift();
+            this.dropCurrentFromQueue();
+            const hasNextTrack = this.tracks.length > 0;
             cacheManager.scheduleCleanup();
             this.index = 0;
 
@@ -829,7 +840,7 @@ export class Channel {
                 this.previousTrack = { ...this.currentTrack };
             }
 
-            this.tracks.shift();
+            this.dropCurrentFromQueue();
             cacheManager.scheduleCleanup();
             this.index = 0;
             await this.ensureQueueSize();

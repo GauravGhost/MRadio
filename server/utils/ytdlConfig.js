@@ -2,9 +2,7 @@ import { getCookiesPath } from './utils.js';
 import fs from 'fs';
 
 /**
- * Shared yt-dlp options. YouTube client selection is left to yt-dlp's defaults:
- * forcing a single client (e.g. ios) breaks whenever YouTube gates it behind PO
- * tokens, which surfaces as "Requested format is not available".
+ * Shared yt-dlp options.
  */
 export function getYtDlpOptions(extraOptions = {}) {
     const baseOptions = {
