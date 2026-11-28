@@ -216,6 +216,7 @@ class ChannelManager {
             }
         }
 
+        channel.cancelStall();
         await channel.cleanupCurrentStream();
         this.channels.delete(id);
         this.saveChannelsToDisk();

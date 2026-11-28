@@ -27,6 +27,9 @@ const STATE_WRITE_DEBOUNCE_MS = 500;
 // Periodic rewrite keeps savedAt fresh, which bounds the downtime estimate.
 const STATE_HEARTBEAT_MS = 60000;
 
+// While stalled on an empty queue, retry filling it this often.
+const STALL_RETRY_MS = 30000;
+
 export class Channel {
     constructor(id, name = "Radio Channel", genre = "all") {
         if (!id) throw new Error("A channel id is required");
@@ -56,6 +59,50 @@ export class Channel {
         this.pendingResumeOffsetSeconds = 0;
         this.persistTimer = null;
         this.stateHeartbeatInterval = null;
+        // True when playback stopped only because the queue ran dry (not a user pause).
+        // The channel then restarts by itself as soon as a track is buffered.
+        this.stalled = false;
+        this.stallRetryTimer = null;
+    }
+
+    /**
+     * Stop playback because there is nothing to play, and keep trying to refill the
+     * queue. Without this the channel stays silent until someone restarts the server,
+     * even after users add songs.
+     */
+    stallUntilTracksArrive(reason) {
+        this.playing = false;
+        if (!this.stalled) {
+            logger.warn(`[Channel:${this.id}] Playback stalled (${reason}); will resume when a track is ready`);
+        }
+        this.stalled = true;
+        this.ensureQueueSize();
+    }
+
+    /**
+     * Start playing again if the channel stalled on an empty queue and a track is now ready.
+     */
+    resumeIfStalled() {
+        if (!this.stalled || this.isTransitioning || this.tracks.length === 0) return;
+        this.stalled = false;
+        logger.info(`[Channel:${this.id}] Track ready after stall; resuming playback`);
+        this.play(true);
+    }
+
+    cancelStall() {
+        this.stalled = false;
+        if (this.stallRetryTimer) {
+            clearTimeout(this.stallRetryTimer);
+            this.stallRetryTimer = null;
+        }
+    }
+
+    scheduleStallRetry() {
+        if (!this.stalled || this.stallRetryTimer) return;
+        this.stallRetryTimer = setTimeout(() => {
+            this.stallRetryTimer = null;
+            if (this.stalled) this.ensureQueueSize();
+        }, STALL_RETRY_MS);
     }
 
     consumeResumeOffset() {
@@ -151,7 +198,7 @@ export class Channel {
         if (this.tracks.length > 0) {
             return this.play(true);
         }
-        this.playing = false;
+        this.stallUntilTracksArrive('no playable track after a missing file');
     }
 
     buildRestorableTracks(state) {
@@ -367,12 +414,16 @@ export class Channel {
                             urlType: song?.urlType
                         });
                         logger.info(`[Channel:${this.id}] Added track: ${song.title}`);
+                        this.resumeIfStalled();
                     }
                 }
             } catch (error) {
                 logger.error(`[Channel:${this.id}] Error ensuring queue size:`, { error });
             } finally {
                 this.isDownloading = false;
+                if (this.tracks.length === 0) {
+                    this.scheduleStallRetry();
+                }
             }
         });
     }
@@ -508,8 +559,12 @@ export class Channel {
             if (removedCount > 0) {
                 this.tracks = newTracks;
                 cacheManager.scheduleCleanup();
-                this.ensureQueueSize();
             }
+        }
+        // Always top up: when the buffer is empty (e.g. playback stalled), this is what
+        // pulls a newly requested song in and restarts the channel.
+        if (this.tracks.length < this.minQueueSize) {
+            this.ensureQueueSize();
         }
     }
 
@@ -594,7 +649,12 @@ export class Channel {
     }
 
     async skip() {
-        if (this.tracks.length === 0 || this.isTransitioning) {
+        if (this.tracks.length === 0) {
+            // Nothing buffered to skip to: make sure a refill is under way.
+            this.ensureQueueSize();
+            return;
+        }
+        if (this.isTransitioning) {
             return;
         }
 
@@ -632,6 +692,8 @@ export class Channel {
                 if (this.tracks.length > 0) {
                     this.playing = true;
                     await this.play(true);
+                } else {
+                    this.stallUntilTracksArrive('queue empty after skip');
                 }
             }
             this.ensureQueueSize();
@@ -641,6 +703,8 @@ export class Channel {
         } finally {
             this.isTransitioning = false;
             this.persistState();
+            // A track may have been buffered while the transition lock was held.
+            this.resumeIfStalled();
         }
     }
 
@@ -677,11 +741,12 @@ export class Channel {
     async play(useNewTrack = false) {
         if (this.tracks.length === 0) {
             logger.error(`[Channel:${this.id}] No tracks in queue`);
-            this.playing = false;
+            this.stallUntilTracksArrive('play requested with an empty queue');
             this.persistState();
             return;
         }
 
+        this.stalled = false;
         try {
             if (useNewTrack || !this.currentTrack) {
                 this.getNextTrack();
@@ -858,7 +923,7 @@ export class Channel {
             if (this.tracks.length > 0) {
                 this.play(true);
             } else {
-                this.playing = false;
+                this.stallUntilTracksArrive('queue empty at track end');
             }
         } catch (error) {
             logger.error(`[Channel:${this.id}] Error handling track end:`, { error });
@@ -866,6 +931,8 @@ export class Channel {
         } finally {
             this.isTransitioning = false;
             this.persistState();
+            // A track may have been buffered while the transition lock was held.
+            this.resumeIfStalled();
         }
     }
 
