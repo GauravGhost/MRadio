@@ -161,7 +161,7 @@ class Gaana {
             };
         } catch (error) {
             logger.error(`Gaana search error: ${error.message}`);
-            return;
+            throw error;
         }
     }
 

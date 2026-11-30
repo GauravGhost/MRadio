@@ -24,9 +24,8 @@ class JioSaavn {
                 duration: moreInfo.duration
             }
         } catch (error) {
-            logger.error(error);
-            logger.error("Failed after retrying:", { error });
-            return;
+            logger.error(`JioSaavn search error: ${error.message}`);
+            throw error;
         }
     }
 

@@ -144,45 +144,25 @@ export const generateSongMetadata = async (songName, requestedBy, force = false,
                 }
                 logger.warn(`Search source '${preferredSource}' is disabled; using the default search order instead`);
             } else {
-                switch (preferredSource) {
-                    case 'soundcloud': {
-                        const soundCloudResult = await searchSoundCloudSong(searchName);
-                        if (soundCloudResult) {
-                            return updateMetadata(metadata, "soundcloud", soundCloudResult.title, soundCloudResult.url, soundCloudResult.duration);
-                        }
-                        if (force) throw new Error("Song not found on SoundCloud");
-                        break;
+                if (!isKnownSource) {
+                    if (force) throw new Error(`Unknown source '${preference}'`);
+                } else if (force) {
+                    // Forced: only this source. Surface the source's own error instead of
+                    // swallowing it, so the requester sees why it failed.
+                    const label = SOURCE_LABELS[preferredSource];
+                    let result;
+                    try {
+                        result = await SOURCE_SEARCHERS[preferredSource](searchName);
+                    } catch (error) {
+                        throw new Error(`${label}: ${error.message || error}`);
                     }
-
-                    case 'jiosaavn': {
-                        const jioSaavnResult = await searchJioSaavnSong(searchName);
-                        if (jioSaavnResult) {
-                            return updateMetadata(metadata, "jiosaavn", jioSaavnResult.title, jioSaavnResult.url, jioSaavnResult.duration);
-                        }
-                        if (force) throw new Error("Song not found on JioSaavn");
-                        break;
+                    if (!result) throw new Error(`${label}: no match for "${searchName}"`);
+                    return updateMetadata(metadata, preferredSource, result.title, result.url, result.duration);
+                } else {
+                    const result = await safeSearch(preferredSource)(searchName);
+                    if (result) {
+                        return updateMetadata(metadata, preferredSource, result.title, result.url, result.duration);
                     }
-
-                    case 'gaana': {
-                        const gaanaResult = await searchGaanaSong(searchName);
-                        if (gaanaResult) {
-                            return updateMetadata(metadata, "gaana", gaanaResult.title, gaanaResult.url, gaanaResult.duration);
-                        }
-                        if (force) throw new Error("Song not found on Gaana");
-                        break;
-                    }
-
-                    case 'youtube': {
-                        const youtubeResult = await searchYouTubeSong(searchName);
-                        if (youtubeResult) {
-                            return updateMetadata(metadata, "youtube", youtubeResult.title, youtubeResult.url, youtubeResult.duration);
-                        }
-                        if (force) throw new Error("Song not found on YouTube");
-                        break;
-                    }
-
-                    default:
-                        if (force) throw new Error("Invalid platform preference");
                 }
             }
         }
