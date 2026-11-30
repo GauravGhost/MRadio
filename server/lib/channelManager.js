@@ -107,10 +107,10 @@ class ChannelManager {
             const resumed = await channel.restoreSession();
 
             if (resumed) {
-                logger.info(`[ChannelManager] Resumed previous session for channel "${channel.id}"`);
+                logger.warn(`[ChannelManager] Resumed previous session for channel "${channel.id}"`);
             } else {
                 await channel.loadTracks();
-                logger.info(`[ChannelManager] Started a fresh session for channel "${channel.id}"`);
+                logger.warn(`[ChannelManager] Started a fresh session for channel "${channel.id}" with "${channel.tracks[0]?.title || 'Unknown'}"`);
             }
 
             channel.play();

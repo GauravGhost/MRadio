@@ -85,7 +85,7 @@ export class Channel {
     resumeIfStalled() {
         if (!this.stalled || this.isTransitioning || this.tracks.length === 0) return;
         this.stalled = false;
-        logger.info(`[Channel:${this.id}] Track ready after stall; resuming playback`);
+        logger.warn(`[Channel:${this.id}] Track ready after stall; resuming playback`);
         this.play(true);
     }
 
@@ -229,7 +229,7 @@ export class Channel {
         });
 
         if (decision.action !== 'resume') {
-            logger.info(`[Channel:${this.id}] Not resuming previous session (${decision.reason})`);
+            logger.warn(`[Channel:${this.id}] Not resuming previous session (${decision.reason})`);
             return false;
         }
 
@@ -243,7 +243,7 @@ export class Channel {
         this.pendingResumeOffsetSeconds = decision.seekSeconds;
         this.playing = true;
 
-        logger.info(`[Channel:${this.id}] Resuming "${this.currentTrack.title}" at ${decision.seekSeconds}s (skipped ${decision.skipped} track(s) while down)`);
+        logger.warn(`[Channel:${this.id}] Resuming "${this.currentTrack.title}" at ${decision.seekSeconds}s (skipped ${decision.skipped} track(s) while down)`);
 
         this.ensureQueueSize();
         return true;

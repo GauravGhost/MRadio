@@ -59,7 +59,7 @@ class IcecastStreamer {
         const { host, port, mount, password } = this.config;
         const icecastUrl = `icecast://source:${encodeURIComponent(password)}@${host}:${port}${mount}`;
 
-        logger.info(`Connecting to Icecast server at ${host}:${port}${mount}`);
+        logger.warn(`Connecting to Icecast server at ${host}:${port}${mount}`);
 
         const ffmpegArgs = [
             '-hide_banner',
@@ -130,7 +130,7 @@ class IcecastStreamer {
             this.isConnected = true;
             this.reconnectAttempts = 0;
             this.lastError = null;
-            logger.info(`[Icecast ${mount}] Source connected`);
+            logger.warn(`[Icecast ${mount}] Source connected`);
         }, CONNECT_GRACE_MS);
 
         return Promise.resolve();
@@ -154,7 +154,7 @@ class IcecastStreamer {
         this.reconnectAttempts++;
         const delay = Math.min(RECONNECT_BASE_MS * 2 ** Math.min(this.reconnectAttempts - 1, 5), RECONNECT_MAX_MS);
 
-        logger.info(`[Icecast ${this.config.mount}] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts})`);
+        logger.warn(`[Icecast ${this.config.mount}] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts})`);
 
         clearTimeout(this.reconnectTimer);
         this.reconnectTimer = setTimeout(() => {
@@ -264,7 +264,7 @@ class IcecastStreamer {
         this.buffer = [];
         this.bufferSize = 0;
 
-        logger.info(`Disconnected from Icecast server (${this.config.mount})`);
+        logger.warn(`Disconnected from Icecast server (${this.config.mount})`);
     }
 
     getStatus() {
