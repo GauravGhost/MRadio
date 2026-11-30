@@ -140,7 +140,7 @@ const createTrackResponse = (song, cachedPath = null) => {
     };
 }
 
-const DOWNLOADERS = {
+export const DOWNLOADERS = {
     youtube: (downloader, song, destination) => downloader.downloadVideo(song.url, song.title, destination),
     jiosaavn: (downloader, song, destination) => downloader.downloadJioSaavn(song.url, song.title, destination),
     soundcloud: (downloader, song, destination) => downloader.downloadSoundCloud(song.url, song.title, destination),

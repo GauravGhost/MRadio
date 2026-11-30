@@ -18,7 +18,7 @@ class Yts {
             return result;
         } catch (error) {
             logger.error("Error getting details: " + error.message);
-            return;
+            throw error;
         }
     }
 

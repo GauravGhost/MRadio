@@ -5,7 +5,7 @@ import secret from "../utils/secret.js";
 import commonConfigService from "./commonConfigService.js";
 import logger from "../utils/logger.js";
 
-const PROVIDERS = {
+export const PROVIDERS = {
     spotify: {
         isConfigured: () => Boolean(secret.SPOTIFY_CLIEND_ID && secret.SPOTIFY_CLIEND_SECRET_ID),
         async fetch(query) {

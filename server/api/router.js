@@ -48,7 +48,9 @@ import {
     updateTokenChannels,
     getIcecastStatus,
     getHealth,
-    updateCookies
+    updateCookies,
+    testSourceHandler,
+    testMetadataProviderHandler
 } from './controller.js';
 import { isAdmin, requireAdmin, requireChannel, requireUser } from './middleware.js';
 
@@ -110,5 +112,7 @@ router.delete("/admin/tokens/username/:username", isAdmin, removeTokenByUsername
 router.patch("/admin/tokens/username/:username", isAdmin, updateTokenChannels);
 router.post("/admin/cookies", isAdmin, updateCookies);
 router.get("/channels/:channelId/icecast", requireChannel, getIcecastStatus);
+router.post("/admin/test/sources/:source", requireAdmin, testSourceHandler);
+router.post("/admin/test/metadata-providers/:provider", requireAdmin, testMetadataProviderHandler);
 
 export default router;

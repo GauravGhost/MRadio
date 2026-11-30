@@ -11,87 +11,61 @@ import logger from "../utils/logger.js";
 const isSearchEnabled = (source) => commonConfigService.isSourceEnabled(source, "search");
 
 /**
- * @description Search song on JioSaavn
- * @param {*} spotifyName 
- * @returns 
+ * @description Search on Youtube; throws on failure. Returns null when nothing usable was found.
  */
-const searchJioSaavnSong = async (spotifyName) => {
-    try {
-        const jio = new JioSaavn();
-        const song = await jio.getSongBySongName(spotifyName);
-        return song;
-    } catch (error) {
-        logger.error("JioSaavn search error:", error);
+const findYouTubeSong = async (query) => {
+    const yt = new Yts();
+    const videoDetail = await yt.getVideoDetail(query);
+
+    if (!videoDetail) {
         return null;
     }
-};
 
-/**
- * @description Search song on JioSaavn
- * @param {*} spotifyName 
- * @returns 
- */
-const searchSoundCloudSong = async (spotifyName) => {
-    try {
-        const soundCloud = new SoundCloud();
-        const song = await soundCloud.getSongBySongName(spotifyName);
-        return song;
-    } catch (error) {
-        logger.error("SoundCloud search error:", error);
-        return null;
-    }
-};
+    const { url, title, timestamp } = videoDetail;
 
-/**
- * @description Search song on Gaana
- * @param {*} searchName 
- * @returns 
- */
-const searchGaanaSong = async (searchName) => {
-    try {
-        const gaana = new Gaana();
-        const song = await gaana.getSongBySongName(searchName);
-        return song;
-    } catch (error) {
-        logger.error("Gaana search error:", error);
-        return null;
-    }
-};
+    const { status, message } = await yt.validateVideo(url);
 
-/**
- * @description Search Song on Youtube
- */
-export const searchYouTubeSong = async (spotifyName) => {
-    try {
-        const yt = new Yts();
-        const videoDetail = await yt.getVideoDetail(spotifyName);
+    if (!status) {
+        console.warn(`YouTube video validation failed: ${message} - ${title}`);
 
-        if (!videoDetail) {
-            return null;
+        if (message.includes('Requested format is not available') ||
+            message.includes('format')) {
+            console.info(`Accepting video despite format issues: ${title}`);
+            return { url, title, duration: timestamp, formatWarning: true };
         }
 
-        const { url, title, timestamp } = videoDetail;
+        throw new Error(`Found "${title}" but it is unusable: ${message}`);
+    }
 
-        const { status, message } = await yt.validateVideo(url);
+    return { url, title, duration: timestamp };
+};
 
-        if (!status) {
-            console.warn(`YouTube video validation failed: ${message} - ${title}`);
+/**
+ * Raw single-source searches. They throw on failure (unlike the search chain, which
+ * logs and moves on) so callers such as the source self-test can report the real error.
+ */
+export const SOURCE_SEARCHERS = {
+    jiosaavn: (query) => new JioSaavn().getSongBySongName(query),
+    gaana: (query) => new Gaana().getSongBySongName(query),
+    soundcloud: (query) => new SoundCloud().getSongBySongName(query),
+    youtube: findYouTubeSong,
+};
 
-            if (message.includes('Requested format is not available') ||
-                message.includes('format')) {
-                console.info(`Accepting video despite format issues: ${title}`);
-                return { url, title, duration: timestamp, formatWarning: true };
-            }
+const SOURCE_LABELS = { jiosaavn: "JioSaavn", gaana: "Gaana", soundcloud: "SoundCloud", youtube: "YouTube" };
 
-            return null;
-        }
-
-        return { url, title, duration: timestamp };
+const safeSearch = (source) => async (query) => {
+    try {
+        return await SOURCE_SEARCHERS[source](query);
     } catch (error) {
-        logger.error("YouTube search error:", error);
+        logger.error(`${SOURCE_LABELS[source]} search error:`, error);
         return null;
     }
 };
+
+const searchJioSaavnSong = safeSearch("jiosaavn");
+const searchSoundCloudSong = safeSearch("soundcloud");
+const searchGaanaSong = safeSearch("gaana");
+export const searchYouTubeSong = safeSearch("youtube");
 
 // Create metadata object
 /**

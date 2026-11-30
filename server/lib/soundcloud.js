@@ -47,7 +47,7 @@ class SoundCloud {
             };
         } catch (error) {
             logger.error(`SoundCloud search error: ${error.message}`);
-            return;
+            throw error;
         }
     }
 

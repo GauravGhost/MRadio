@@ -5,6 +5,7 @@ import commonConfigService from "../services/commonConfigService.js";
 import channelManager from "../lib/channelManager.js";
 import fs from 'fs';
 import { getCookiesPath } from "../utils/utils.js";
+import { isKnownMetadataProvider, isKnownSource, testMetadataProvider, testSource } from "../services/sourceTestService.js";
 
 const service = new Service();
 
@@ -571,5 +572,39 @@ export const updateCookies = async (req, res) => {
     } catch (error) {
         logger.error("Error in updateCookies API", { error: error.message });
         res.status(500).json(errorRes(error, "Failed to update cookies", "INTERNAL_SERVER_ERROR"));
+    }
+};
+
+/**
+ * ==========================================
+ * Source & Metadata Provider Self-Tests
+ * ==========================================
+ */
+
+export const testSourceHandler = async (req, res) => {
+    try {
+        const source = String(req.params.source || "").toLowerCase();
+        if (!isKnownSource(source)) {
+            return res.status(404).json(errorRes(null, `Unknown source '${req.params.source}'`, "NOT_FOUND"));
+        }
+        const report = await testSource(source, req.body?.query);
+        res.status(200).json(successRes(report, report.ok ? "Source test passed" : "Source test failed"));
+    } catch (error) {
+        logger.error("Error in testSource API", { error: error.message });
+        res.status(500).json(errorRes(error, "Failed to run source test", "INTERNAL_SERVER_ERROR"));
+    }
+};
+
+export const testMetadataProviderHandler = async (req, res) => {
+    try {
+        const provider = String(req.params.provider || "").toLowerCase();
+        if (!isKnownMetadataProvider(provider)) {
+            return res.status(404).json(errorRes(null, `Unknown metadata provider '${req.params.provider}'`, "NOT_FOUND"));
+        }
+        const report = await testMetadataProvider(provider, req.body?.query);
+        res.status(200).json(successRes(report, report.ok ? "Metadata provider test passed" : "Metadata provider test failed"));
+    } catch (error) {
+        logger.error("Error in testMetadataProvider API", { error: error.message });
+        res.status(500).json(errorRes(error, "Failed to run metadata provider test", "INTERNAL_SERVER_ERROR"));
     }
 };
