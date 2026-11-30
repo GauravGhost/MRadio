@@ -54,9 +54,9 @@ export const SOURCE_CAPABILITIES = ["search", "download"];
 
 // Order here is the default search preference order and the order shown in the dashboard.
 export const DEFAULT_SOURCE_CONFIG = {
-    soundcloud: { search: true, download: true },
-    gaana: { search: true, download: true },
     jiosaavn: { search: true, download: true },
+    gaana: { search: true, download: true },
+    soundcloud: { search: true, download: true },
     youtube: { search: true, download: true }
 };
 

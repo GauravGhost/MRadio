@@ -8,7 +8,6 @@ import { getFfmpegPath, getCookiesPath } from '../utils/utils.js';
 import axios from 'axios';
 import fsHelper from '../utils/helper/fs-helper.js';
 import { GANAA_REQUEST_HEADERS } from '../utils/constant.js';
-import SoundCloud from './soundcloud.js';
 import { createDownloadLinks } from '../utils/crypto.js';
 
 ffmpeg.setFfmpegPath(getFfmpegPath());
@@ -132,10 +131,11 @@ class MyDownloader {
         }
     }
 
+    // The "soundcloud" search runs through YouTube (ytsearch), so these URLs are
+    // usually youtube.com. Let yt-dlp download them itself: a googlevideo URL from
+    // --get-url is tied to yt-dlp's client/headers and returns 403 when fetched by axios.
     async downloadSoundCloud(url, title, outputFilePath){
-        const download = new SoundCloud();
-        const streamUrl = await download.fetchStreamUrl(url);
-        return await this.downloadFromUrl(streamUrl, title, outputFilePath)
+        return await this.downloadVideo(url, title, outputFilePath)
     }
 
     async downloadJioSaavn(url, title, outputFilePath){

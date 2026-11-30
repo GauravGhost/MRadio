@@ -5,6 +5,10 @@ import { GANAA_SEARCH_SONGS_URL, GANAA_SONG_DETAILS_URL, GANAA_PLAYLIST_DETAILS_
 import { decryptGaanaLink } from '../utils/crypto.js';
 
 const MAX_SONG_DURATION_SECONDS = 600;
+// A result must score at least this against the query (title, or title + artists) to be used.
+const MIN_MATCH_SCORE = 80;
+// ...and its title alone must score at least this, so sharing an artist name is not enough.
+const MIN_TITLE_SCORE = 60;
 
 class Gaana {
     /**
@@ -125,8 +129,23 @@ class Gaana {
             const cleanResults = results.filter(track => isCleanMatch(songName, track.title));
             const resultsToSearch = cleanResults.length > 0 ? cleanResults : results;
 
-            const match = resultsToSearch.find(track => checkSimilarity(songName, track.title) > 60) || resultsToSearch[0];
-            if (!match) return;
+            // Pick the best-scoring result, not the first passable one; ties keep Gaana's order.
+            // Return nothing rather than a weak match, so the next source gets a chance.
+            let match = null;
+            let bestScore = -1;
+            for (const track of resultsToSearch) {
+                const titleScore = checkSimilarity(songName, track.title);
+                if (titleScore < MIN_TITLE_SCORE) continue;
+                const score = Math.max(titleScore, checkSimilarity(songName, `${track.title} ${track.artists}`));
+                if (score > bestScore) {
+                    bestScore = score;
+                    match = track;
+                }
+            }
+            if (!match || bestScore < MIN_MATCH_SCORE) {
+                logger.info(`Gaana: no close match for "${songName}" (best score ${bestScore})`);
+                return;
+            }
 
             if (Number(match.duration) > MAX_SONG_DURATION_SECONDS) {
                 throw new Error("Song Duration is more than 10 minutes.");

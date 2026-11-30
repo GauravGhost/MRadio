@@ -153,9 +153,9 @@ export const generateSongMetadata = async (songName, requestedBy, force = false,
         const metadata = createMetadata(songName, searchName, requestedBy);
 
         const searchChain = [
-            { source: "soundcloud", search: searchSoundCloudSong },
-            { source: "gaana", search: searchGaanaSong },
             { source: "jiosaavn", search: searchJioSaavnSong },
+            { source: "gaana", search: searchGaanaSong },
+            { source: "soundcloud", search: searchSoundCloudSong },
             { source: "youtube", search: searchYouTubeSong },
         ];
 
