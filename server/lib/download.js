@@ -61,8 +61,9 @@ class MyDownloader {
                 audioFormat: 'mp3',
                 audioQuality: 6,
                 preferFreeFormats: true,
-                ffmpegLocation: getFfmpegPath(),
-                verbose: false
+                // Don't pass `verbose: false`: youtube-dl-exec turns it into
+                // `--no-verbose`, which yt-dlp rejects. Non-verbose is the default.
+                ffmpegLocation: getFfmpegPath()
             });
 
             try {
