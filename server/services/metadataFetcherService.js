@@ -244,8 +244,11 @@ export const searchJioSaavnPlaylist = async (playlistId, requestedBy) => {
 }
 
 export const searchGaanaPlaylist = async (playlistId, requestedBy) => {
+    // Accept a full share link (gaana.com/playlist/<seokey>?...) or a bare seokey.
+    const raw = String(playlistId || "").trim();
+    const seokey = raw.match(/gaana\.com\/playlist\/([^/?#]+)/i)?.[1] || raw;
     const gaana = new Gaana();
-    const playlistArray = await gaana.getPlaylistDetail(playlistId);
+    const playlistArray = await gaana.getPlaylistDetail(encodeURIComponent(seokey));
     if (!playlistArray || !Array.isArray(playlistArray) || playlistArray.length === 0) {
         throw new Error("Could not find songs in Gaana playlist. Please check the playlist seokey or link.");
     }
@@ -310,6 +313,6 @@ export const generatePlaylistMetadata = async (playlistId, sourceName, requested
         case "soundcloud":
             throw new Error("SoundCloud playlists are not supported directly. Please use YouTube or JioSaavn.");
         default:
-            throw new Error(`Unsupported playlist source "${sourceName}". Supported sources are: YouTube, JioSaavn, Spotify.`);
+            throw new Error(`Unsupported playlist source "${sourceName}". Supported sources are: YouTube, JioSaavn, Gaana, Spotify.`);
     }
 }
