@@ -341,9 +341,19 @@ export const updateDefaultPlaylistStatus = async (req, res) => {
  * ==========================================
  */
 
+// The same handlers serve the admin routes (/blocklist: every entry, new blocks apply to every
+// channel) and the channel routes (/channels/:channelId/blocklist: that channel's entries).
+const blocklistScope = (req) => req.params.channelId || null;
+
+const blocklistError = (res, error, fallback) => {
+    const status = error.status || 400;
+    const code = status === 403 ? "FORBIDDEN" : status === 404 ? "NOT_FOUND" : "BAD_REQUEST";
+    res.status(status).json(errorRes(error, error.message || fallback, code));
+};
+
 export const getBlocklist = async (req, res) => {
     try {
-        const response = await service.getAllBlockList();
+        const response = await service.getAllBlockList(blocklistScope(req));
         res.status(200).json(successRes(response, "Blocklist fetched successfully"));
     } catch (error) {
         logger.error("Error in getBlocklist API", { error: error.message });
@@ -353,20 +363,23 @@ export const getBlocklist = async (req, res) => {
 
 export const blockSong = async (req, res) => {
     try {
-        const { target, songName, requestedBy, channelId } = req.body;
+        const { target, songName, requestedBy } = req.body;
+        const scope = blocklistScope(req);
         let response;
         if (target === "current" || !songName) {
+            // Admin route: the body names the channel whose current song to block.
+            const channelId = scope || req.body.channelId;
             if (!channelId) {
                 return res.status(400).json(errorRes(null, "Missing required field: channelId", "BAD_REQUEST"));
             }
-            response = await service.blockCurrentSong(requestedBy, channelId);
+            response = await service.blockCurrentSong(requestedBy, channelId, scope);
         } else {
-            response = await service.blockSongBySongName(songName, requestedBy);
+            response = await service.blockSongBySongName(songName, requestedBy, scope);
         }
         res.status(200).json(successRes(response, "Song blocked successfully"));
     } catch (error) {
-        logger.error("Error in blockSong API", { error: error.message });
-        res.status(400).json(errorRes(error, error.message || "Failed to block song", "BAD_REQUEST"));
+        logger.warn("Error in blockSong API", { error: error.message });
+        blocklistError(res, error, "Failed to block song");
     }
 };
 
@@ -376,11 +389,11 @@ export const unblockSongByName = async (req, res) => {
         if (!songName) {
             return res.status(400).json(errorRes(null, "Song name parameter is required", "BAD_REQUEST"));
         }
-        const response = await service.unblockSongBySongName(songName);
+        const response = await service.unblockSongBySongName(songName, blocklistScope(req));
         res.status(200).json(successRes(response, `Unblocked song '${songName}' successfully`));
     } catch (error) {
-        logger.error("Error in unblockSongByName API", { error: error.message });
-        res.status(400).json(errorRes(error, "Failed to unblock song", "BAD_REQUEST"));
+        logger.warn("Error in unblockSongByName API", { error: error.message });
+        blocklistError(res, error, "Failed to unblock song");
     }
 };
 
@@ -390,18 +403,18 @@ export const unblockSongByIndex = async (req, res) => {
         if (isNaN(index)) {
             return res.status(400).json(errorRes(null, "Index parameter is required", "BAD_REQUEST"));
         }
-        const response = await service.unblockSongByIndex(index);
+        const response = await service.unblockSongByIndex(index, blocklistScope(req));
         res.status(200).json(successRes(response, `Unblocked song at index ${index} successfully`));
     } catch (error) {
-        logger.error("Error in unblockSongByIndex API", { error: error.message });
-        res.status(400).json(errorRes(error, "Failed to unblock song by index", "BAD_REQUEST"));
+        logger.warn("Error in unblockSongByIndex API", { error: error.message });
+        blocklistError(res, error, "Failed to unblock song by index");
     }
 };
 
 export const clearBlocklist = async (req, res) => {
     try {
-        const response = await service.clearBlockList();
-        res.status(200).json(successRes(response, "Cleared entire blocklist successfully"));
+        const response = await service.clearBlockList(blocklistScope(req));
+        res.status(200).json(successRes(response, "Cleared blocklist successfully"));
     } catch (error) {
         logger.error("Error in clearBlocklist API", { error: error.message });
         res.status(500).json(errorRes(error, "Failed to clear blocklist", "INTERNAL_SERVER_ERROR"));
@@ -414,7 +427,7 @@ export const checkSongBlocked = async (req, res) => {
         if (!songName) {
             return res.status(400).json(errorRes(null, "Query parameter 'songName' is required", "BAD_REQUEST"));
         }
-        const isBlocked = await service.isSongBlocked(songName);
+        const isBlocked = await service.isSongBlocked(songName, blocklistScope(req));
         res.status(200).json(successRes({ songName, isBlocked }, "Checked song block status"));
     } catch (error) {
         logger.error("Error in checkSongBlocked API", { error: error.message });

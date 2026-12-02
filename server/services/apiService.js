@@ -52,7 +52,9 @@ class Service {
     }
 
     async deleteChannel(id) {
-        return channelManager.deleteChannel(id);
+        const result = await channelManager.deleteChannel(id);
+        await this.blockListManager.clearBlockList(id);
+        return result;
     }
 
     async updateChannel(id, { name, genre }) {
@@ -145,7 +147,7 @@ class Service {
 
     async addSongToQueue({ songName, requestedBy = "anonymous", force, preference, channelId }) {
         const metadata = await generateSongMetadata(songName, requestedBy, force, preference);
-        const isBlocked = await this.isSongBlocked(metadata.title);
+        const isBlocked = await this.isSongBlocked(metadata.title, channelId);
         if (isBlocked) {
             throw new Error("Song is blocked! You cannot play this song.");
         }
@@ -160,7 +162,7 @@ class Service {
 
     async addSongToTop({ songName, requestedBy = "anonymous", force, preference, channelId }) {
         const metadata = await generateSongMetadata(songName, requestedBy, force, preference);
-        const isBlocked = await this.isSongBlocked(metadata.title);
+        const isBlocked = await this.isSongBlocked(metadata.title, channelId);
         if (isBlocked) {
             throw new Error("Song is blocked! You cannot play this song.");
         }
@@ -313,64 +315,35 @@ class Service {
      * ==========================================
      */
 
-    async blockCurrentSong(requestedBy = "anonymous", channelId) {
-        try {
-            const songDetail = await this.getCurrentSong(channelId);
-            return await this.blockListManager.blockCurrentSong(songDetail.title, requestedBy);
-        } catch (error) {
-            logger.error("Error in blockCurrentSong service:", { error: error.message });
-            throw error;
-        }
+    // `scope` is the channel the entry belongs to; null means every channel (admin only).
+    async blockCurrentSong(requestedBy = "anonymous", channelId, scope = channelId) {
+        const songDetail = await this.getCurrentSong(channelId);
+        return await this.blockListManager.blockSong(songDetail.title, requestedBy, scope);
     }
 
-    async blockSongBySongName(songName, requestedBy) {
-        try {
-            return await this.blockListManager.blockSongBySongName(songName, requestedBy);
-        } catch (error) {
-            logger.error("Error in blockSongBySongName service:", { error: error.message });
-            throw error;
-        }
+    async blockSongBySongName(songName, requestedBy, scope = null) {
+        return await this.blockListManager.blockSong(songName, requestedBy, scope);
     }
 
-    async unblockSongBySongName(songName) {
-        try {
-            return await this.blockListManager.unblockSongBySongName(songName);
-        } catch (error) {
-            logger.error("Error in unblockSongBySongName service:", { error: error.message });
-            throw error;
-        }
+    async unblockSongBySongName(songName, scope = null) {
+        return await this.blockListManager.unblockSongBySongName(songName, scope);
     }
 
-    async unblockSongByIndex(index) {
-        try {
-            return await this.blockListManager.unblockSongByIndex(index);
-        } catch (error) {
-            logger.error("Error in unblockSongByIndex service:", { error: error.message });
-            throw error;
-        }
+    async unblockSongByIndex(index, scope = null) {
+        return await this.blockListManager.unblockSongByIndex(index, scope);
     }
 
-    async clearBlockList() {
-        try {
-            return await this.blockListManager.clearBlockList();
-        } catch (error) {
-            logger.error("Error in clearBlockList service:", { error: error.message });
-            throw error;
-        }
+    async clearBlockList(scope = null) {
+        return await this.blockListManager.clearBlockList(scope);
     }
 
-    async getAllBlockList() {
-        try {
-            return await this.blockListManager.getAllBlockList();
-        } catch (error) {
-            logger.error("Error in getAllBlockList service:", { error: error.message });
-            return [];
-        }
+    async getAllBlockList(scope = null) {
+        return await this.blockListManager.getAllBlockList(scope);
     }
 
-    async isSongBlocked(songName) {
+    async isSongBlocked(songName, channelId = null) {
         try {
-            return this.blockListManager.isSongBlocked(songName);
+            return this.blockListManager.isSongBlocked(songName, channelId);
         } catch (error) {
             logger.error("Error in isSongBlocked service:", { error: error.message });
             return false;

@@ -21,5 +21,10 @@ export default {
     ICECAST_HOST: process.env.ICECAST_HOST,
     ICECAST_PORT: process.env.ICECAST_PORT,
     ICECAST_PASSWORD: process.env.ICECAST_PASSWORD,
-    ICECAST_BITRATE: process.env.ICECAST_BITRATE || '128'
+    ICECAST_BITRATE: process.env.ICECAST_BITRATE || '128',
+
+    // Direct /stream listeners allowed per client IP (MBot's Discord players share one IP).
+    STREAM_MAX_PER_IP: Number(process.env.STREAM_MAX_PER_IP) || 20,
+    // Express "trust proxy" value; unset when clients connect directly.
+    TRUST_PROXY: process.env.TRUST_PROXY || ''
 }

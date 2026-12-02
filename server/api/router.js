@@ -96,12 +96,20 @@ router.delete("/channels/:channelId/playlists/default/:index", requireUser, remo
 router.patch("/channels/:channelId/playlists/default/:index/status", requireUser, updateDefaultPlaylistStatus);
 
 // 5. Blocklist Routes
-router.get("/blocklist", requireUser, getBlocklist);
-router.post("/blocklist", requireUser, blockSong);
-router.delete("/blocklist/name/:songName", requireUser, unblockSongByName);
-router.delete("/blocklist/index/:index", requireUser, unblockSongByIndex);
-router.delete("/blocklist", requireUser, clearBlocklist);
-router.get("/blocklist/check", requireUser, checkSongBlocked);
+// Channel blocklist: entries for that channel, plus the global ones (listed, not removable here).
+router.get("/channels/:channelId/blocklist", requireUser, getBlocklist);
+router.post("/channels/:channelId/blocklist", requireUser, blockSong);
+router.delete("/channels/:channelId/blocklist/name/:songName", requireUser, unblockSongByName);
+router.delete("/channels/:channelId/blocklist/index/:index", requireUser, unblockSongByIndex);
+router.delete("/channels/:channelId/blocklist", requireUser, clearBlocklist);
+router.get("/channels/:channelId/blocklist/check", requireUser, checkSongBlocked);
+// Global admin blocklist: every entry; songs blocked here are blocked on every channel.
+router.get("/blocklist", requireAdmin, getBlocklist);
+router.post("/blocklist", requireAdmin, blockSong);
+router.delete("/blocklist/name/:songName", requireAdmin, unblockSongByName);
+router.delete("/blocklist/index/:index", requireAdmin, unblockSongByIndex);
+router.delete("/blocklist", requireAdmin, clearBlocklist);
+router.get("/blocklist/check", requireAdmin, checkSongBlocked);
 
 // 6. System & Config Routes (Admin only)
 router.get("/config", requireAdmin, getCommonConfig);

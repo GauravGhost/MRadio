@@ -249,18 +249,27 @@ returns `403`; a channel reaching zero of its own playlists is allowed and falls
 
 ### Blocklist Endpoints
 
+Each channel has its own blocklist; songs on the global (admin) list are blocked on every channel.
+
 | Method | Endpoint | Description | Auth |
 |--------|----------|-------------|------|
-| GET | `/api/blocklist` | Get blocked songs | Token |
-| POST | `/api/blocklist` | Block a song | Token |
-| DELETE | `/api/blocklist/name/:name` | Unblock by name | Token |
-| DELETE | `/api/blocklist/index/:index` | Unblock by index | Token |
-| DELETE | `/api/blocklist` | Clear blocklist | Token |
-| GET | `/api/blocklist/check?songName=X` | Check if blocked | Token |
+| GET | `/api/channels/:channelId/blocklist` | The channel's blocked songs, then the global ones (`global: true`) | Token |
+| POST | `/api/channels/:channelId/blocklist` | Block a song on this channel (`{"songName"}` or `{"target": "current"}`) | Token |
+| DELETE | `/api/channels/:channelId/blocklist/name/:name` | Unblock by name | Token |
+| DELETE | `/api/channels/:channelId/blocklist/index/:index` | Unblock by the index from the channel `GET` | Token |
+| DELETE | `/api/channels/:channelId/blocklist` | Clear this channel's own entries | Token |
+| GET | `/api/channels/:channelId/blocklist/check?songName=X` | Blocked on this channel (its own or global)? | Token |
+| GET | `/api/blocklist` | Every entry (`channelId: null` = global) | Admin |
+| POST | `/api/blocklist` | Block a song on every channel | Admin |
+| DELETE | `/api/blocklist/name/:name` | Unblock any entry by name | Admin |
+| DELETE | `/api/blocklist/index/:index` | Unblock by the index from the admin `GET` | Admin |
+| DELETE | `/api/blocklist` | Clear everything | Admin |
+| GET | `/api/blocklist/check?songName=X` | Blocked on every channel? | Admin |
 
-Blocking a specific song (`{"songName": "..."}`) is global. Blocking the currently playing track
-(`{"target": "current"}`) is channel-scoped and requires `channelId` in the body - there is no
-implicit channel.
+Unblocking a global entry from a channel route returns `403`. On the admin route,
+`{"target": "current", "channelId": "..."}` blocks that channel's current song everywhere.
+Entries saved before per-channel blocklists existed have no `channelId` and stay global.
+Deleting a channel removes its entries.
 
 ### System Endpoints
 
@@ -384,6 +393,8 @@ socket.on('queueUpdate', (queueData) => {
 | `ICECAST_PORT` | No | - | Icecast server port |
 | `ICECAST_PASSWORD` | No | - | Icecast source password |
 | `ICECAST_BITRATE` | No | `128` | Stream bitrate (kbps) |
+| `STREAM_MAX_PER_IP` | No | `20` | Open `/stream` listeners allowed per client IP |
+| `TRUST_PROXY` | No | — | Express "trust proxy" (e.g. `1` behind nginx) so the per-IP cap sees real client IPs |
 
 ---
 

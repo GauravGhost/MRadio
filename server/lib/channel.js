@@ -23,6 +23,8 @@ ffmpeg.setFfmpegPath(getFfmpegPath());
 
 // Transitions fire in quick succession and always write live state, so debounce them.
 const STATE_WRITE_DEBOUNCE_MS = 500;
+// ~2 min of 128 kbps audio. A listener this far behind is gone or stuck: drop it.
+const MAX_CLIENT_BUFFER_BYTES = 2 * 1024 * 1024;
 
 // Periodic rewrite keeps savedAt fresh, which bounds the downtime estimate.
 const STATE_HEARTBEAT_MS = 60000;
@@ -437,11 +439,17 @@ export class Channel {
             this.icecastStreamer.write(chunk);
         }
         
-        this.clients.forEach((client) => {
-            if (!client.destroyed) {
-                client.write(chunk);
+        for (const [id, client] of this.clients) {
+            if (client.destroyed) continue;
+            // A stalled listener (half-open TCP, frozen player) stops draining its
+            // PassThrough; without this cap every chunk would pile up in memory forever.
+            if (client.writableLength > MAX_CLIENT_BUFFER_BYTES) {
+                logger.warn(`[Channel:${this.id}] Dropping slow listener ${id} (${Math.round(client.writableLength / 1024)} KB behind)`);
+                this.removeClient(id);
+                continue;
             }
-        });
+            client.write(chunk);
+        }
     }
 
     addClient() {
@@ -458,14 +466,7 @@ export class Channel {
             this.removeClient(id);
         });
 
-        if (this.currentTrack) {
-            const metadata = {
-                type: 'metadata',
-                track: this.currentTrack?.url ? this.currentTrack.url.split('/').pop() : null,
-                index: this.index
-            };
-            client.write(JSON.stringify(metadata));
-        }
+        // Raw MP3 only: track metadata reaches listeners through Socket.IO.
 
         this.clients.set(id, client);
 
@@ -491,7 +492,9 @@ export class Channel {
 
         // On-demand RAM optimization: If 0 listeners and no Icecast, go idle after 5s
         if (this.clients.size === 0 && !this.useIcecast && this.playing && !this.isIdle) {
+            if (this.idleTimeout) clearTimeout(this.idleTimeout);
             this.idleTimeout = setTimeout(() => {
+                this.idleTimeout = null;
                 if (this.clients.size === 0 && !this.useIcecast && this.playing) {
                     logger.info(`[Channel:${this.id}] 0 listeners active. Pausing FFmpeg to save RAM & CPU.`);
                     this.isIdle = true;
